@@ -1,17 +1,98 @@
 import io
 import tempfile
+import time
 import unittest
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock, patch
 from xml.etree import ElementTree as ET
 
-from nfl_metadata import Plex, SeasonGameDetails, chiefs_game_details, poster_for
-from organizer import Config, Organizer, nfl_preview
+from nfl_metadata import Plex, SeasonGameDetails, background_for, chiefs_game_details, poster_for
+from organizer import Config, Organizer, handler_for, nfl_preview
+from dashboard_auth import DashboardAuth, password_digest
 from test_organizer import game
 
 
 class MetadataTests(unittest.TestCase):
+    def test_dashboard_session_requires_csrf_and_does_not_authenticate_webhooks(self):
+        salt = b"x" * 16
+        password_hash = f"scrypt:{salt.hex()}:{password_digest('test-password', salt).hex()}"
+        auth = DashboardAuth("dave", password_hash)
+        self.assertEqual(auth.login("dave", "wrong")[0], 401)
+        status, session, cookie = auth.login("dave", "test-password")
+        self.assertEqual(status, 200)
+        self.assertIn("Secure; HttpOnly; SameSite=Strict", cookie)
+        service = Mock(dashboard_auth=auth)
+        service.c.token = "x" * 24
+        handler = object.__new__(handler_for(service))
+        handler.respond = Mock()
+        handler.read_json = Mock(return_value={})
+        handler.command = "POST"
+        handler.headers = {"Cookie": cookie.split(";")[0]}
+        handler.path = "/jobs/20/retry-metadata"
+        handler.dispatch()
+        self.assertEqual(handler.respond.call_args.args[0], 403)
+        handler.headers["X-CSRF-Token"] = session["csrf"]
+        handler.dispatch()
+        self.assertEqual(handler.respond.call_args.args[0], 202)
+        handler.path = "/webhooks/sportarr/nfl"
+        handler.dispatch()
+        self.assertEqual(handler.respond.call_args.args[0], 401)
+        handler.path = "/dashboard/logout"
+        handler.dispatch()
+        self.assertEqual(handler.respond.call_args.args[0], 200)
+        self.assertEqual(auth.session(handler.headers["Cookie"]), ("", ""))
+
+    def test_completed_game_scans_and_waits_before_writing_plex_metadata(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            incoming, output = root / "incoming", root / "output"
+            incoming.mkdir()
+            output.mkdir()
+            config = Config(root / "data", {"nfl": (incoming, output)}, "x" * 24, dry_run=False,
+                            plex_scan_wait=30)
+            with closing(Organizer(config)) as service:
+                service.schedule_rows = Mock(return_value=[dict(game(), home_qb_name="Patrick Mahomes")])
+                service.plex = Mock()
+                source = incoming / "nfl.2026.11.08.new.york.jets.vs.kansas.city.chiefs.mkv"
+                source.write_bytes(b"video")
+                job_id = service.enqueue("nfl", source.name)["id"]
+                service.run_once()
+                job = service.get_job(job_id)
+                self.assertEqual(job["status"], "completed")
+                self.assertEqual(job["plex_scan_requested"], 1)
+                self.assertGreater(job["metadata_after"], time.time() + 20)
+                service.plex.scan_folder.assert_called_once()
+                service.run_once()
+                service.plex.update_game.assert_not_called()
+                service.update(job_id, metadata_after=0)
+                with patch("organizer.chiefs_game_details", return_value={}):
+                    service.run_once()
+                service.plex.scan_folder.assert_called_once()
+                service.plex.update_game.assert_called_once()
+                self.assertEqual(service.get_job(job_id)["metadata"], "completed")
+
+    def test_plex_adds_landscape_background_only_when_missing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            plex = Plex("http://plex:32400", "secret", "23")
+            details = ET.fromstring('<Video><Field name="title" locked="1"/></Video>')
+            plex.game_details = Mock(return_value=details)
+            plex.request = Mock()
+            png = b"\x89PNG\r\n\x1a\nIEND\xaeB\x60\x82"
+            with patch("nfl_metadata.urllib.request.urlopen", return_value=io.BytesIO(png)) as request:
+                def background():
+                    return background_for(Path(folder), "http://game-thumbs", "Chiefs", "Falcons")
+                plex.write_game("20", "Chiefs at Falcons", "2026-11-15", None, background=background)
+                self.assertEqual(request.call_args.args[0].full_url,
+                                 "http://game-thumbs/nfl/Chiefs/Falcons/thumb?aspect=16-9&style=6")
+                plex.request.assert_called_with("/library/metadata/20/arts", method="POST",
+                                                data=png, content_type="image/png")
+                details.set("art", "/existing/background")
+                plex.request.reset_mock()
+                plex.write_game("20", "Chiefs at Falcons", "2026-11-15", None, background=background)
+                request.assert_called_once()
+                self.assertFalse(any(call.args[0].endswith("/arts") for call in plex.request.call_args_list))
+
     def test_backfill_previews_without_writing_and_preserves_manual_metadata(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -21,7 +102,7 @@ class MetadataTests(unittest.TestCase):
                 service.plex = Plex("http://plex:32400", "secret", "23")
                 video = ET.fromstring(
                     '<Video ratingKey="20" librarySectionID="23" title="Manual title" summary="Manual summary">'
-                    '<Media><Part file="/nfl/CHIEFS/2026 - Week 09 - Jets at Chiefs.mkv"/></Media>'
+                    '<Media><Part file="/nfl/CHIEFS/2026 – Week 9 – New York Jets at Kansas City Chiefs/game.mkv"/></Media>'
                     '<Collection tag="Favorites"/></Video>'
                 )
                 row = dict(game(week="9"), home_qb_name="Patrick Mahomes")
@@ -36,6 +117,14 @@ class MetadataTests(unittest.TestCase):
                     self.assertNotIn("summary.value", item["changes"])
                     self.assertEqual(item["changes"]["collection[0].tag.tag"], "Favorites")
                     service.plex.apply_game_changes.assert_not_called()
+                    part = video.find("Media/Part")
+                    self.assertIsNotNone(part)
+                    original_path = part.get("file")
+                    part.set("file", "/nfl/CHIEFS/2026.Week.9.NYJ@KC.mkv")
+                    self.assertEqual(service.backfill_preview(0)["items"][0]["changes"], item["changes"])
+                    part.set("file", "/nfl/CHIEFS/2026 - Week 8 - Broncos at Chiefs/2026 - Week 9 - Jets at Chiefs.mkv")
+                    self.assertIn("one consistent NFL game", service.backfill_preview(0)["items"][0]["warning"])
+                    part.set("file", original_path)
                     video.set("editionTitle", "Manual edition")
                     with self.assertRaisesRegex(ValueError, "Preview this item again"):
                         service.backfill_apply("20", item["signature"])

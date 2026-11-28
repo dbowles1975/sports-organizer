@@ -1,4 +1,12 @@
-# Sports Organizer 1.3.1
+# Sports Organizer 1.4.0
+
+- Adds username and password sign-in, expiring sessions, and sign-out for the dashboard. Set `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD_HASH` when upgrading. API clients and Sportarr webhooks continue using `API_TOKEN`.
+- Adds the Sports Organizer logo, favicon, and a phone layout with labeled job cards.
+- Scans the NFL game folder in Plex after a move and waits 30 seconds by default before checking the exact path and applying metadata. Configure the delay with `PLEX_SCAN_WAIT_SECONDS`.
+- Adds missing 16:9 Game Thumbs backgrounds in style 6 while preserving existing Plex backgrounds.
+- Recognizes more existing NFL file and folder names during backfill.
+
+## Sports Organizer 1.3.1
 
 - Adds the authenticated `GET /jobs/summary` endpoint for completed and active job totals in compact dashboard widgets.
 

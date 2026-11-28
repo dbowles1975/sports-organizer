@@ -4,7 +4,7 @@
 
 Organize completed NFL and UFC video copies into consistently named event folders on a NAS. Accepts Sportarr completion webhooks, offers polling, exposes an authenticated JSON API, and sends Pushover notifications after successful moves.
 
-**Source version: 1.3.1.** Includes a web dashboard and Plex backfill for existing Chiefs games.
+**Source version: 1.4.0.** Includes a web dashboard and Plex backfill for existing Chiefs games.
 
 ## Folder routes and naming
 
@@ -111,10 +111,10 @@ Health and startup logs identify the image version. Existing completed files are
 Build on the Docker host from this directory:
 
 ```sh
-docker build -t sports-organizer:1.3.0-local .
+docker build -t sports-organizer:1.4.0-local .
 ```
 
-In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.3.0-local`
+In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.4.0-local`
 (or replace the current image value if it is literal). Add the following environment
 entries to the service if deploying from an older stack definition. Keep the current
 mounts, network, and data directory. Disable the option to pull the image when
@@ -127,6 +127,7 @@ redeploying a locally built tag.
 | `PLEX_TOKEN` | Plex server-owner token. Store privately. |
 | `PLEX_NFL_LIBRARY_ID` | Numeric section ID for the NFL **Movies** library. Plex Web can show it as `source=server://…/library/sections/ID` or `key=/library/sections/ID` in the URL. |
 | `PLEX_NFL_ROOT` | NFL destination as seen by Plex. Defaults to `/nfl/CHIEFS`. |
+| `PLEX_SCAN_WAIT_SECONDS` | Seconds to wait after requesting a Plex folder scan before checking the video path. Defaults to 30. |
 
 Configure Game Thumbs, Plex, or both. Providers run for completed NFL moves with
 `DRY_RUN=false`. Game Thumbs uses style 99 and saves JPEG or PNG artwork alongside
@@ -201,10 +202,13 @@ Polling deduplicates unchanged files: putting back the same file may return an e
 
 ## API
 
-Open `http://127.0.0.1:8383/` on the Docker host to use the dashboard. Sign
-in with the Sports Organizer API token. The dashboard keeps it in the current
-page's memory and clears it when you sign out or close the tab. Use HTTPS if you
-access the dashboard over a network.
+Set `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD_HASH` in the stack. Generate
+the hash from the source directory with `python3 dashboard_auth.py`, or run
+`docker run --rm -it IMAGE python /app/dashboard_auth.py` with your dashboard
+build. Copy only the resulting hash into the stack. Open the dashboard over
+HTTPS and sign in with the configured username and password. Dashboard sessions
+expire after eight hours or a container restart. API clients and Sportarr
+webhooks continue to authenticate with `API_TOKEN`.
 
 To update existing Chiefs games, select **Preview library**. The preview is
 read-only and matches the video filename to the NFL schedule. Select the games

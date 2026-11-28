@@ -24,10 +24,11 @@ from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 
-from nfl_metadata import Plex, base_url, chiefs_game_details, poster_for
+from dashboard_auth import DashboardAuth
+from nfl_metadata import Plex, background_for, base_url, chiefs_game_details, poster_for
 
 LOG = logging.getLogger("organizer")
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 VIDEOS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".webm"}
 SCHEDULE_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
 
@@ -174,6 +175,24 @@ def nfl_game_title(row, away, home):
     else:
         raise ValueError(f"Unsupported game type: {kind}")
     return safe_name(f"{season} - {label} - {SHORT[away]} at {SHORT[home]}")
+
+
+def organized_nfl_key(name):
+    """Identify an organized game by season, round, and ordered teams."""
+    words = normalized(re.sub(r"[‐‑‒–—−]", " ", name).replace("@", " at "))
+    match = re.fullmatch(
+        r"(?:nfl )?([0-9]{4}) (week [0-9]{1,2}|(?:afc|nfc) (?:wild ?card|divisional|championship)"
+        r"|super bowl [0-9]{1,3}) (.+) at (.+)", words)
+    if not match:
+        return None
+    season, round_name, away, home = match.groups()
+    if round_name.startswith("week "):
+        round_name = f"week {int(round_name.split()[1])}"
+    round_name = round_name.replace("wild card", "wildcard")
+    try:
+        return season, round_name, team(away), team(home)
+    except ValueError:
+        return None
 
 
 def nfl_preview(row, away, home, game_details=None):
@@ -350,6 +369,9 @@ class Config:
     plex_token: str = ""
     plex_nfl_library_id: str = ""
     plex_nfl_root: str = "/nfl/CHIEFS"
+    dashboard_username: str = ""
+    dashboard_password_hash: str = ""
+    plex_scan_wait: int = 30
 
     @classmethod
     def env(cls):
@@ -371,12 +393,18 @@ class Config:
             os.getenv("PLEX_TOKEN", ""),
             os.getenv("PLEX_NFL_LIBRARY_ID", ""),
             os.getenv("PLEX_NFL_ROOT", "/nfl/CHIEFS"),
+            os.getenv("DASHBOARD_USERNAME", ""),
+            os.getenv("DASHBOARD_PASSWORD_HASH", ""),
+            int(os.getenv("PLEX_SCAN_WAIT_SECONDS", "30")),
         )
 
 
 class Organizer:
     def __init__(self, config):
         self.c = config
+        self.dashboard_auth = DashboardAuth(config.dashboard_username, config.dashboard_password_hash)
+        if not 1 <= config.plex_scan_wait <= 3600:
+            raise ValueError("PLEX_SCAN_WAIT_SECONDS must be between 1 and 3600")
         if len(config.token) < 24:
             raise ValueError("API_TOKEN must contain at least 24 characters")
         if config.mode not in {"webhook", "poll", "both"}:
@@ -414,6 +442,7 @@ class Organizer:
             ("metadata_attempts", "INTEGER NOT NULL DEFAULT 0"),
             ("metadata_after", "REAL NOT NULL DEFAULT 0"),
             ("metadata_error", "TEXT"),
+            ("plex_scan_requested", "INTEGER NOT NULL DEFAULT 0"),
         ):
             if name not in columns:
                 self.db.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
@@ -433,6 +462,7 @@ class Organizer:
         if values.get("status") == "completed" and not self.c.dry_run and (self.game_thumbs or self.plex):
             if self.get_job(job_id)["sport"] == "nfl":
                 values["metadata"] = "pending"
+                values["plex_scan_requested"] = 0
         values["updated"] = time.time()
         with self.lock:
             self.db.execute("UPDATE jobs SET " + ", ".join(k + "=?" for k in values) + " WHERE id=?",
@@ -707,7 +737,8 @@ class Organizer:
             if job["sport"] != "nfl" or job["status"] != "completed":
                 raise ValueError("Metadata retry requires a completed NFL job")
             if job["metadata"] != "pending":
-                self.update(job_id, metadata="pending", metadata_attempts=0, metadata_after=0, metadata_error=None)
+                self.update(job_id, metadata="pending", metadata_attempts=0, metadata_after=0,
+                            metadata_error=None, plex_scan_requested=0)
         self.wake.set()
         return self.get_job(job_id)
 
@@ -725,6 +756,12 @@ class Organizer:
             matchup = title.rsplit(" - ", 1)[-1].split(" at ", 1)
             if len(matchup) != 2:
                 raise ValueError("Completed NFL filename has no recognized matchup")
+            if self.plex and not job.get("plex_scan_requested"):
+                plex_folder = PurePosixPath(self.c.plex_nfl_root) / destination.parent.name
+                self.plex.scan_folder(plex_folder)
+                self.update(job["id"], plex_scan_requested=1, metadata_after=time.time() + self.c.plex_scan_wait,
+                            metadata_error=None)
+                return
             poster = None
             artwork_error = None
             if self.game_thumbs:
@@ -743,8 +780,15 @@ class Organizer:
                     summary, basic_summary, collections, game_error = self.plex_game_data(row)
                 except ValueError as exc:
                     game_error = str(exc)
+                def load_background():
+                    try:
+                        return background_for(destination.parent, self.game_thumbs, *matchup)
+                    except (OSError, ValueError) as exc:
+                        raise ValueError("Background artwork: " + self.error_text(exc)) from None
+
                 self.plex.update_game(target, title, game_date, poster, summary=summary,
-                                      basic_summary=basic_summary, collections=collections)
+                                      basic_summary=basic_summary, collections=collections,
+                                      background=load_background if self.game_thumbs else None, scan_missing=False)
                 if game_error:
                     raise ValueError(game_error)
             if artwork_error:
@@ -788,7 +832,7 @@ class Organizer:
                 title = nfl_game_title(row, away, home)
             except ValueError:
                 continue
-            index.setdefault(title.casefold(), []).append(row)
+            index.setdefault(organized_nfl_key(title), []).append(row)
         return index
 
     def backfill_plan(self, details, rows, index):
@@ -799,12 +843,17 @@ class Organizer:
         root = PurePosixPath(self.c.plex_nfl_root)
         if not path.is_relative_to(root) or ".." in path.parts or path.suffix.lower() not in VIDEOS:
             raise ValueError("Video is outside the configured NFL folder")
-        matches = index.get(path.stem.casefold(), [])
-        if len(matches) > 1:
-            raise ValueError("More than one NFL game matches the filename")
+        names = [path.stem]
+        if path.parent != root:
+            names.append(path.parent.name)
+        matches = [index.get(key, []) for name in names if (key := organized_nfl_key(name)) is not None]
         if matches:
-            row = matches[0]
+            if any(len(found) != 1 for found in matches) or any(found[0] != matches[0][0] for found in matches):
+                raise ValueError("The organized file or folder name does not identify one consistent NFL game")
+            row = matches[0][0]
         else:
+            if not re.match(r"(?i)^nfl[ ._-]", path.name):
+                raise ValueError("Use a season, week or playoff round, and matchup in the video or folder name")
             row, _, _ = nfl_game(path.name, rows)
             if "KC" not in (team(row["away_team"]), team(row["home_team"])):
                 raise ValueError("This file does not match a Chiefs game")
@@ -814,8 +863,14 @@ class Organizer:
                                                  basic_summary=basic_summary, collections=collections,
                                                  preserve_existing=True)
         artwork = None
-        if self.game_thumbs and not details.get("thumb") and not {"thumb", "poster"} & locked:
-            artwork = [SHORT[team(row[side + "_team"])] for side in ("away", "home")]
+        if self.game_thumbs:
+            images = []
+            if not details.get("thumb") and not {"thumb", "poster"} & locked:
+                images.append("poster")
+            if not details.get("art") and "art" not in locked:
+                images.append("background")
+            if images:
+                artwork = {"images": images, "teams": [SHORT[team(row[side + "_team"])] for side in ("away", "home")]}
         return str(path), changes, artwork, warning
 
     def backfill_signature(self, key, path, changes, artwork):
@@ -837,7 +892,8 @@ class Organizer:
                 path, changes, artwork, warning = self.backfill_plan(self.plex.game_details(key), rows, index)
                 items.append({"id": key, "title": video.get("title"), "path": path,
                               "changes": {name: value for name, value in changes.items() if not name.endswith(".locked")},
-                              "poster": "Add Game Thumbs poster" if artwork else None,
+                              "poster": "Add Game Thumbs poster" if artwork and "poster" in artwork["images"] else None,
+                              "background": "Add Game Thumbs background" if artwork and "background" in artwork["images"] else None,
                               "warning": warning,
                               "signature": self.backfill_signature(key, path, changes, artwork) if changes or artwork else None})
             except (ValueError, OSError) as exc:
@@ -859,8 +915,12 @@ class Organizer:
                 raise ValueError("Plex details changed. Preview this item again before applying.")
             if artwork:
                 with tempfile.TemporaryDirectory() as folder:
-                    poster = poster_for(Path(folder), self.game_thumbs, *artwork)
-                    self.plex.upload_poster(key, poster)
+                    if "poster" in artwork["images"]:
+                        poster = poster_for(Path(folder), self.game_thumbs, *artwork["teams"])
+                        self.plex.upload_poster(key, poster)
+                    if "background" in artwork["images"]:
+                        background = background_for(Path(folder), self.game_thumbs, *artwork["teams"])
+                        self.plex.upload_background(key, background)
             self.plex.apply_game_changes(key, changes)
         return {"id": key, "status": "updated"}
 
@@ -972,16 +1032,18 @@ def handler_for(service):
             # Do not log headers, tokens, payloads, or untrusted request URLs.
             LOG.info("API request from %s", self.client_address[0])
 
-        def respond(self, status, value):
+        def respond(self, status, value, cookie=None):
             body = json.dumps(value).encode()
-            self.send_body(status, body, "application/json")
+            self.send_body(status, body, "application/json", cookie)
 
-        def send_body(self, status, body, content_type):
+        def send_body(self, status, body, content_type, cookie=None):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
-            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            if cookie:
+                self.send_header("Set-Cookie", cookie)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "close")
@@ -993,10 +1055,37 @@ def handler_for(service):
             if self.command == "GET" and path == "/":
                 self.send_body(200, Path(__file__).with_name("dashboard.html").read_bytes(), "text/html; charset=utf-8")
                 return
-            if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), ("Bearer " + service.c.token).encode()):
-                self.respond(401, {"error": "Bearer token required"})
+            assets = {"/logo.png": "logo.png", "/favicon.png": "pushover-icon-128.png"}
+            if self.command == "GET" and path in assets:
+                self.send_body(200, (Path(__file__).with_name("assets") / assets[path]).read_bytes(), "image/png")
                 return
+            auth = service.dashboard_auth
+            session_key, csrf = auth.session(self.headers.get("Cookie", ""))
             try:
+                if self.command == "POST" and path == "/dashboard/login":
+                    if self.headers.get("X-Dashboard-Login") != "1":
+                        self.respond(403, {"error": "Open the dashboard to sign in"})
+                        return
+                    body = self.read_json()
+                    self.respond(*auth.login(body.get("username"), body.get("password")))
+                    return
+                if self.command == "GET" and path == "/dashboard/session":
+                    self.respond(200, {"csrf": csrf})
+                    return
+                bearer = hmac.compare_digest(self.headers.get("Authorization", "").encode(),
+                                             ("Bearer " + service.c.token).encode())
+                ui_path = path in {"/health", "/jobs", "/preview", "/backfill/preview", "/backfill/apply",
+                                   "/dashboard/logout"} or re.fullmatch(r"/jobs/\d+(?:/retry(?:-metadata)?)?", path)
+                if not bearer and not (session_key and ui_path):
+                    self.respond(401, {"error": "Sign in to the dashboard or supply a bearer token"})
+                    return
+                if self.command == "POST" and (not bearer or path == "/dashboard/logout") and (
+                        not csrf or not hmac.compare_digest(self.headers.get("X-CSRF-Token", "").encode(), csrf.encode())):
+                    self.respond(403, {"error": "Dashboard request could not be verified"})
+                    return
+                if self.command == "POST" and path == "/dashboard/logout":
+                    self.respond(200, {"signed_out": True}, auth.logout(session_key))
+                    return
                 if self.command == "GET":
                     if path == "/health":
                         roots = {sport: {"incoming": str(src), "incoming_available": src.is_dir(),
@@ -1018,12 +1107,7 @@ def handler_for(service):
                         self.respond(200, service.get_job(int(match[1])))
                         return
                 if self.command == "POST":
-                    length = int(self.headers.get("Content-Length", "0"))
-                    if length < 0 or length > 8192:
-                        raise ValueError("Request body must be at most 8192 bytes")
-                    body = json.loads(self.rfile.read(length) or b"{}")
-                    if not isinstance(body, dict):
-                        raise ValueError("Expected a JSON object")
+                    body = self.read_json()
                     if path == "/preview":
                         self.respond(200, service.preview(body["sport"], body["filename"]))
                         return
@@ -1061,6 +1145,15 @@ def handler_for(service):
             except Exception:
                 LOG.warning("API operation failed", exc_info=True)
                 self.respond(500, {"error": "Operation failed; check service logs"})
+
+        def read_json(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 <= length <= 8192:
+                raise ValueError("Request body must be at most 8192 bytes")
+            body = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError("Expected a JSON object")
+            return body
 
         do_GET = dispatch
         do_POST = dispatch

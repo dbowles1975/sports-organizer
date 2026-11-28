@@ -7,6 +7,8 @@ README.md
 TESTING.md
 .git
 .github
-assets
+assets/*
+!assets/logo.png
+!assets/pushover-icon-128.png
 dist
 outputs

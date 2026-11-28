@@ -18,7 +18,10 @@ Checked items are implemented. Unchecked items are planned and are not included 
 ## Dashboard and usability
 
 - [x] Authenticated web dashboard backed by the existing API.
-- [ ] Logo in the dashboard and favicon derived from the transparent icon.
+- [x] Keep job table headers horizontal and allow horizontal scrolling on narrow screens.
+- [x] Username and password sign-in with secure dashboard sessions.
+- [x] Logo in the dashboard and favicon derived from the transparent icon.
+- [x] Phone layout that shows jobs as labeled cards.
 - [ ] Copy/verification byte progress and clear per-stage status.
 - [ ] Job previews, errors, retry buttons, filtering and history.
 - [ ] Persistent settings, master notification switch, success/error selection, errors-only mode.
@@ -36,7 +39,7 @@ Checked items are implemented. Unchecked items are planned and are not included 
 
 ## NFL-only Plex integration
 
-- [ ] Optional scan after video and artwork are ready; wait for discovery and match the exact mapped file path.
+- [x] Scan the game folder after the move, wait before applying metadata, and match the exact mapped Plex path.
 - [ ] Title and sort title equal filename without extension, retaining hyphens.
 - [ ] Edition equals title with the season-year prefix removed (including postseason labels).
 - [ ] Content rating `E`; studio `NFL`.

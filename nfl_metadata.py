@@ -92,25 +92,33 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def poster_for(folder, base, away, home):
+    return matchup_image(folder, base, away, home, "poster", "/cover?style=99")
+
+
+def background_for(folder, base, away, home):
+    return matchup_image(folder, base, away, home, "fanart", "/thumb?aspect=16-9&style=6")
+
+
+def matchup_image(folder, base, away, home, name, endpoint):
     for suffix in (".jpg", ".jpeg", ".png"):
-        existing = folder / ("poster" + suffix)
+        existing = folder / (name + suffix)
         if existing.is_file():
             return existing
     route = "/nfl/" + "/".join(urllib.parse.quote(name, safe="") for name in (away, home))
-    request = urllib.request.Request(base + route + "/cover?style=99", headers={"Accept": "image/*"})
+    request = urllib.request.Request(base + route + endpoint, headers={"Accept": "image/*"})
     limit = 16 * 1024 * 1024
     with urllib.request.urlopen(request, timeout=15) as response:
         data = response.read(limit + 1)
     if len(data) > limit:
-        raise ValueError("Game Thumbs poster exceeds 16 MiB")
+        raise ValueError(f"Game Thumbs {name} exceeds 16 MiB")
     if data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9"):
         suffix = ".jpg"
     elif data.startswith(b"\x89PNG\r\n\x1a\n") and data.endswith(b"IEND\xaeB\x60\x82"):
         suffix = ".png"
     else:
-        raise ValueError("Game Thumbs did not return a JPEG or PNG poster")
-    poster = folder / ("poster" + suffix)
-    with tempfile.NamedTemporaryFile(dir=folder, prefix=".poster-", delete=False) as pending:
+        raise ValueError(f"Game Thumbs did not return a JPEG or PNG {name}")
+    image = folder / (name + suffix)
+    with tempfile.NamedTemporaryFile(dir=folder, prefix=f".{name}-", delete=False) as pending:
         temporary = pending.name
         try:
             with pending:
@@ -118,9 +126,9 @@ def poster_for(folder, base, away, home):
             os.chmod(temporary, 0o644)
             try:
                 if os.name == "nt":
-                    os.rename(temporary, poster)
+                    os.rename(temporary, image)
                 else:
-                    os.link(temporary, poster)
+                    os.link(temporary, image)
             except FileExistsError:
                 pass
         finally:
@@ -128,7 +136,7 @@ def poster_for(folder, base, away, home):
                 os.unlink(temporary)
             except FileNotFoundError:
                 pass
-    return poster
+    return image
 
 
 class Plex:
@@ -171,15 +179,20 @@ class Plex:
             raise ValueError("More than one Plex movie matches the exact file path")
         return matched[0] if matched else None
 
-    def update_game(self, target, title, game_date, poster, *, summary=None, basic_summary=None, collections=()):
+    def update_game(self, target, title, game_date, poster, *, summary=None, basic_summary=None, collections=(),
+                    background=None, scan_missing=True):
         target = PurePosixPath(target)
         video = self.find_video(str(target))
         if video is None:
-            self.request(self.section + "/refresh", {"path": str(target.parent)}, method="POST")
+            if scan_missing:
+                self.scan_folder(target.parent)
             raise ValueError("Waiting for Plex to discover the file in the configured NFL movie library")
         key = video.get("ratingKey", "")
         self.write_game(key, title, game_date, poster, summary=summary, basic_summary=basic_summary,
-                        collections=collections)
+                        collections=collections, background=background)
+
+    def scan_folder(self, folder):
+        self.request(self.section + "/refresh", {"path": str(folder)})
 
     def game_details(self, key):
         if not re.fullmatch(r"[1-9][0-9]*", key):
@@ -222,18 +235,27 @@ class Plex:
                     changes[f"collection[{index}].tag.tag"] = name
         return changes, locked
 
-    def write_game(self, key, title, game_date, poster, *, summary=None, basic_summary=None, collections=()):
+    def write_game(self, key, title, game_date, poster, *, summary=None, basic_summary=None, collections=(),
+                   background=None):
         details = self.game_details(key)
         changes, locked = self.game_changes(details, title, game_date, summary=summary,
                                             basic_summary=basic_summary, collections=collections)
         self.apply_game_changes(key, changes)
         if poster is not None and "thumb" not in locked and "poster" not in locked:
             self.upload_poster(key, poster)
+        if background is not None and not details.get("art") and "art" not in locked:
+            self.upload_background(key, background())
 
     def upload_poster(self, key, poster):
-        content_type = "image/png" if poster.suffix == ".png" else "image/jpeg"
-        self.request("/library/metadata/" + key + "/posters", method="POST",
-                     data=poster.read_bytes(), content_type=content_type)
+        self.upload_image(key, "posters", poster)
+
+    def upload_background(self, key, background):
+        self.upload_image(key, "arts", background)
+
+    def upload_image(self, key, kind, image):
+        content_type = "image/png" if image.suffix == ".png" else "image/jpeg"
+        self.request(f"/library/metadata/{key}/{kind}", method="POST",
+                     data=image.read_bytes(), content_type=content_type)
 
     def apply_game_changes(self, key, changes):
         if changes:

@@ -3,10 +3,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sports Organizer</title>
+<link rel="icon" href="/favicon.png" type="image/png">
 <style>
   :root { color-scheme: dark; font: 16px system-ui; background: #101827; color: #eef4ff; }
   body { max-width: 74rem; margin: auto; padding: 1.5rem; }
   header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+  .brand { display: flex; align-items: center; gap: .75rem; }
+  .brand img { width: clamp(3rem, 10vw, 6rem); height: auto; }
+  .brand h1 { margin: 0; }
+  [hidden] { display: none !important; }
   section { background: #1a263b; padding: 1rem; margin: 1rem 0; border-radius: .65rem; }
   h1, h2 { margin: 0 0 .6rem; }
   form { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
@@ -16,12 +21,35 @@
   :focus-visible { outline: 3px solid #ffd77a; outline-offset: 2px; }
   table { width: 100%; border-collapse: collapse; text-align: left; }
   th, td { padding: .55rem; border-bottom: 1px solid #72839d; vertical-align: top; overflow-wrap: anywhere; }
+  th { white-space: nowrap; }
+  th:first-child, td:first-child { min-width: 3.5rem; white-space: nowrap; }
+  th:nth-child(2), td:nth-child(2) { min-width: 14rem; }
+  th:last-child, td:last-child { min-width: 9rem; }
   .table { overflow-x: auto; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  button { min-height: 44px; }
+  input, select { max-width: 100%; box-sizing: border-box; }
+  @media (max-width: 42rem) {
+    body { padding: .75rem; }
+    h1 { font-size: 1.35rem; }
+    h2 { font-size: 1.15rem; }
+    section { padding: .75rem; }
+    form > label { flex: 1 1 100%; min-width: 0; }
+    form > button { width: 100%; }
+    .table { overflow: visible; }
+    table, tbody, tr { display: block; }
+    thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    tbody tr { border: 1px solid #72839d; border-radius: .4rem; margin-block: .75rem; padding: .35rem; }
+    tbody td:nth-child(n) { min-width: 0; display: grid; grid-template-columns: 5.5rem minmax(0, 1fr);
+      gap: .4rem; border: 0; padding: .35rem; white-space: normal; }
+    td::before { content: attr(data-label); font-weight: 600; }
+    td:empty { display: none; }
+  }
 </style>
-<header><h1>Sports Organizer</h1><button id="signout" hidden>Sign out</button></header>
+<header><div class="brand"><img src="/logo.png" alt=""><h1>Sports Organizer</h1></div><button id="signout" hidden>Sign out</button></header>
 <form id="signin">
-  <label>Sports Organizer API token <input name="token" type="password" required autocomplete="off"></label>
+  <label>Username <input name="username" required autocomplete="username" autocapitalize="none"></label>
+  <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
   <button>Sign in</button>
 </form>
 <p id="message" role="status"></p>
@@ -42,7 +70,7 @@
   </section>
   <section>
     <h2>Update existing Chiefs games</h2>
-    <p>Preview Edition, Summary, Collections, and missing posters for games already in Plex. Existing posters and video files stay in place.</p>
+    <p>Preview Edition, Summary, Collections, and missing artwork for games already in Plex. Existing artwork and video files stay in place.</p>
     <button id="scan">Preview library</button>
     <button id="next" hidden>Next page</button>
     <button id="apply" hidden>Apply selected</button>
@@ -51,18 +79,23 @@
 </main>
 <script>
   const byId = id => document.getElementById(id);
-  let token = '';
+  let csrf = '';
   let nextPage = null;
-  async function request(path, body) {
-    const options = {headers: {Authorization: 'Bearer ' + token}};
+  async function request(path, body, headers = {}) {
+    const options = {headers};
     if (body !== undefined) {
       options.method = 'POST';
       options.headers['Content-Type'] = 'application/json';
+      if (csrf) options.headers['X-CSRF-Token'] = csrf;
       options.body = JSON.stringify(body);
     }
     const response = await fetch(path, options);
     const data = await response.json();
     if (!response.ok && !(path === '/health' && response.status === 503)) {
+      if (response.status === 401 && path !== '/dashboard/login') {
+        csrf = '';
+        signedIn(false);
+      }
       throw new Error(data.error || 'Request failed');
     }
     return data;
@@ -70,7 +103,6 @@
   function message(text) { byId('message').textContent = text; }
   function signedIn(active) {
     byId('signin').hidden = active;
-    byId('signin').style.display = active ? 'none' : '';
     byId('signout').hidden = !active;
     byId('dashboard').hidden = !active;
   }
@@ -83,12 +115,20 @@
     byId('jobs').replaceChildren();
     for (const job of data.jobs) {
       const row = byId('jobs').insertRow();
-      for (const value of [
+      const values = [
         job.id, [job.title || job.filename, job.destination].filter(Boolean).join(' — '),
         [job.status, job.error].filter(Boolean).join(' — '),
-        [job.metadata, job.metadata_error].filter(Boolean).join(' — ')
-      ]) row.insertCell().textContent = value;
+        [job.metadata === 'pending' && job.plex_scan_requested &&
+         (!job.metadata_error || job.metadata_error.startsWith('Waiting for Plex')) ? 'Waiting for Plex' : job.metadata,
+         job.metadata_error].filter(Boolean).join(' — ')
+      ];
+      ['Job', 'Video', 'Move', 'Metadata'].forEach((label, index) => {
+        const cell = row.insertCell();
+        cell.dataset.label = label;
+        cell.textContent = values[index];
+      });
       const actions = row.insertCell();
+      actions.dataset.label = 'Action';
       const action = ['review', 'previewed'].includes(job.status) ? 'retry' :
         job.status === 'completed' && job.sport === 'nfl' ? 'retry-metadata' : '';
       if (!action) continue;
@@ -109,19 +149,29 @@
   }
   byId('signin').onsubmit = async event => {
     event.preventDefault();
-    token = new FormData(event.target).get('token');
-    event.target.reset();
-    try { await refresh(); signedIn(true); message(''); }
-    catch (error) { token = ''; message(error.message); }
+    try {
+      const data = await request('/dashboard/login', Object.fromEntries(new FormData(event.target)), {'X-Dashboard-Login': '1'});
+      csrf = data.csrf;
+      await refresh();
+      event.target.reset();
+      signedIn(true);
+      message('');
+    } catch (error) { csrf = ''; message(error.message); }
   };
-  byId('signout').onclick = () => {
-    token = '';
+  byId('signout').onclick = async () => {
+    try { await request('/dashboard/logout', {}); }
+    catch (error) { message(error.message); return; }
+    csrf = '';
     for (const id of ['jobs', 'result', 'health', 'backfill']) byId(id).replaceChildren();
     nextPage = null;
     byId('next').hidden = byId('apply').hidden = true;
     signedIn(false);
     message('');
   };
+  request('/dashboard/session').then(async data => {
+    csrf = data.csrf;
+    if (csrf) { await refresh(); signedIn(true); }
+  }).catch(error => message(error.message));
   byId('refresh').onclick = () => refresh().catch(error => message(error.message));
   byId('preview').onsubmit = async event => {
     event.preventDefault();
@@ -134,7 +184,7 @@
     byId('scan').disabled = byId('next').disabled = byId('apply').disabled = true;
     try {
       const data = await request('/backfill/preview', {start});
-      if (!token) return;
+      if (!csrf) return;
       byId('backfill').replaceChildren();
       nextPage = data.next;
       byId('next').hidden = nextPage === null;
@@ -154,7 +204,7 @@
         const changes = Object.entries(item.changes || {}).map(([key, value]) =>
           (key.startsWith('collection[') ? 'Collection' :
             ({editionTitle: 'Edition', summary: 'Summary'}[key.replace('.value', '')] || key)) + ': ' + value);
-        preview.textContent = [...changes, item.poster, item.warning].filter(Boolean).join('\n') || 'No proposed changes';
+        preview.textContent = [...changes, item.poster, item.background, item.warning].filter(Boolean).join('\n') || 'No proposed changes';
         card.append(label, preview);
         byId('backfill').append(card);
       }
@@ -170,7 +220,7 @@
     byId('scan').disabled = byId('next').disabled = byId('apply').disabled = true;
     try {
       for (const choice of selected) {
-        if (!token) break;
+        if (!csrf) break;
         const preview = choice.closest('section').querySelector('pre');
         try {
           await request('/backfill/apply', choice.dataset);
