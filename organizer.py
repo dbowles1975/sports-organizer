@@ -28,7 +28,7 @@ from dashboard_auth import DashboardAuth
 from nfl_metadata import Plex, background_for, base_url, chiefs_game_details, poster_for
 
 LOG = logging.getLogger("organizer")
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 VIDEOS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".webm"}
 SCHEDULE_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
 
@@ -827,25 +827,23 @@ class Organizer:
         for row in rows:
             try:
                 away, home = team(row["away_team"]), team(row["home_team"])
-                if "KC" not in (away, home):
-                    continue
                 title = nfl_game_title(row, away, home)
             except ValueError:
                 continue
             index.setdefault(organized_nfl_key(title), []).append(row)
         return index
 
-    def backfill_plan(self, details, rows, index):
+    def backfill_plan(self, details, rows, index, replace_existing=False):
         paths = {part.get("file") for part in details.findall("Media/Part") if part.get("file")}
         if len(paths) != 1:
             raise ValueError("Expected one file for this Plex item")
         path = PurePosixPath(paths.pop())
-        root = PurePosixPath(self.c.plex_nfl_root)
-        if not path.is_relative_to(root) or ".." in path.parts or path.suffix.lower() not in VIDEOS:
-            raise ValueError("Video is outside the configured NFL folder")
-        names = [path.stem]
-        if path.parent != root:
-            names.append(path.parent.name)
+        if not path.is_absolute() or ".." in path.parts or path.suffix.lower() not in VIDEOS:
+            raise ValueError("Plex item does not have a supported video path")
+        names = [path.stem, path.parent.name]
+        years = [int(match[1]) for name in names if (match := re.match(r"^(?:NFL[ ._-]+)?([0-9]{4})\b", name, re.I))]
+        if years and max(years) < min(int(row["season"]) for row in rows):
+            raise ValueError("This game predates the available NFL schedule and needs a verified historical match")
         matches = [index.get(key, []) for name in names if (key := organized_nfl_key(name)) is not None]
         if matches:
             if any(len(found) != 1 for found in matches) or any(found[0] != matches[0][0] for found in matches):
@@ -855,33 +853,37 @@ class Organizer:
             if not re.match(r"(?i)^nfl[ ._-]", path.name):
                 raise ValueError("Use a season, week or playoff round, and matchup in the video or folder name")
             row, _, _ = nfl_game(path.name, rows)
-            if "KC" not in (team(row["away_team"]), team(row["home_team"])):
-                raise ValueError("This file does not match a Chiefs game")
         title = nfl_game_title(row, team(row["away_team"]), team(row["home_team"]))
         summary, basic_summary, collections, warning = self.plex_game_data(row)
         changes, locked = self.plex.game_changes(details, title, row["gameday"], summary=summary,
                                                  basic_summary=basic_summary, collections=collections,
-                                                 preserve_existing=True)
+                                                 preserve_existing=not replace_existing,
+                                                 replace_existing=replace_existing)
         artwork = None
         if self.game_thumbs:
             images = []
-            if not details.get("thumb") and not {"thumb", "poster"} & locked:
+            if replace_existing or (not details.get("thumb") and not {"thumb", "poster"} & locked):
                 images.append("poster")
-            if not details.get("art") and "art" not in locked:
+            if replace_existing or (not details.get("art") and "art" not in locked):
                 images.append("background")
             if images:
                 artwork = {"images": images, "teams": [SHORT[team(row[side + "_team"])] for side in ("away", "home")]}
         return str(path), changes, artwork, warning
 
-    def backfill_signature(self, key, path, changes, artwork):
-        message = json.dumps([key, path, changes, artwork], sort_keys=True).encode()
+    def backfill_signature(self, key, path, changes, artwork, details, replace_existing):
+        current = [details.get(field) for field in ("thumb", "art")]
+        current.extend(details.get(field.removesuffix(".value")) for field in sorted(changes) if field.endswith(".value"))
+        current.extend((node.get("name"), node.get("locked")) for node in details.findall("Field"))
+        message = json.dumps([key, path, changes, artwork, current, replace_existing], sort_keys=True).encode()
         return hmac.new(self.c.token.encode(), b"plex-backfill:" + message, "sha256").hexdigest()
 
-    def backfill_preview(self, start):
+    def backfill_preview(self, start, replace_existing=False):
         if not self.plex:
             raise ValueError("Configure Plex before scanning the NFL library")
         if type(start) is not int or start < 0:
             raise ValueError("Invalid library page")
+        if type(replace_existing) is not bool:
+            raise ValueError("Invalid replacement setting")
         videos, total = self.plex.videos_page(start, size=10)
         rows = self.schedule_rows()
         index = self.backfill_index(rows)
@@ -889,29 +891,35 @@ class Organizer:
         for video in videos:
             key = video.get("ratingKey", "")
             try:
-                path, changes, artwork, warning = self.backfill_plan(self.plex.game_details(key), rows, index)
+                details = self.plex.game_details(key)
+                path, changes, artwork, warning = self.backfill_plan(details, rows, index, replace_existing)
+                poster_action = "Replace" if details.get("thumb") else "Add"
+                background_action = "Replace" if details.get("art") else "Add"
                 items.append({"id": key, "title": video.get("title"), "path": path,
                               "changes": {name: value for name, value in changes.items() if not name.endswith(".locked")},
-                              "poster": "Add Game Thumbs poster" if artwork and "poster" in artwork["images"] else None,
-                              "background": "Add Game Thumbs background" if artwork and "background" in artwork["images"] else None,
+                              "poster": f"{poster_action} Game Thumbs poster" if artwork and "poster" in artwork["images"] else None,
+                              "background": f"{background_action} Game Thumbs background" if artwork and "background" in artwork["images"] else None,
                               "warning": warning,
-                              "signature": self.backfill_signature(key, path, changes, artwork) if changes or artwork else None})
+                              "signature": self.backfill_signature(key, path, changes, artwork, details, replace_existing)
+                              if changes or artwork else None})
             except (ValueError, OSError) as exc:
                 items.append({"title": video.get("title"), "warning": self.error_text(exc)})
         following = start + len(videos)
         return {"items": items, "next": following if videos and following < total else None}
 
-    def backfill_apply(self, key, signature):
+    def backfill_apply(self, key, signature, replace_existing=False):
         if self.c.dry_run or not self.plex:
             raise ValueError("Applying changes requires DRY_RUN=false and configured Plex")
+        if type(replace_existing) is not bool:
+            raise ValueError("Invalid replacement setting")
         with self.backfill_lock:
             details = self.plex.game_details(key)
             section = details.get("librarySectionID")
             if section != self.plex.section.rsplit("/", 1)[-1]:
                 raise ValueError("Plex item is outside the configured library")
             rows = self.schedule_rows()
-            path, changes, artwork, _ = self.backfill_plan(details, rows, self.backfill_index(rows))
-            if not hmac.compare_digest(signature, self.backfill_signature(key, path, changes, artwork)):
+            path, changes, artwork, _ = self.backfill_plan(details, rows, self.backfill_index(rows), replace_existing)
+            if not hmac.compare_digest(signature, self.backfill_signature(key, path, changes, artwork, details, replace_existing)):
                 raise ValueError("Plex details changed. Preview this item again before applying.")
             if artwork:
                 with tempfile.TemporaryDirectory() as folder:
@@ -1112,10 +1120,10 @@ def handler_for(service):
                         self.respond(200, service.preview(body["sport"], body["filename"]))
                         return
                     if path == "/backfill/preview":
-                        self.respond(200, service.backfill_preview(body.get("start", 0)))
+                        self.respond(200, service.backfill_preview(body.get("start", 0), body.get("replace_existing", False)))
                         return
                     if path == "/backfill/apply":
-                        self.respond(200, service.backfill_apply(body["id"], body["signature"]))
+                        self.respond(200, service.backfill_apply(body["id"], body["signature"], body.get("replace_existing", False)))
                         return
                     if path == "/webhooks/complete":
                         if body.get("transfer_complete") is not True:

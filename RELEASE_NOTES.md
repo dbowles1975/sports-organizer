@@ -1,4 +1,11 @@
-# Sports Organizer 1.4.0
+# Sports Organizer 1.5.0
+
+- Expands backfill to any game in the configured NFL Plex library that matches the schedule.
+- Fills missing metadata and artwork by default, with an explicit replacement option for selected games.
+- Preserves existing Collections and video files in both modes.
+- Identifies games that predate the available schedule as needing a verified historical match.
+
+## Sports Organizer 1.4.0
 
 - Adds username and password sign-in, expiring sessions, and sign-out for the dashboard. Set `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD_HASH` when upgrading. API clients and Sportarr webhooks continue using `API_TOKEN`.
 - Adds the Sports Organizer logo, favicon, and a phone layout with labeled job cards.

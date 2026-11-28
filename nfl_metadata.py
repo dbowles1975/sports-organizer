@@ -203,7 +203,7 @@ class Plex:
         return details
 
     def game_changes(self, details, title, game_date, *, summary=None, basic_summary=None, collections=(),
-                     preserve_existing=False):
+                     preserve_existing=False, replace_existing=False):
         locked = {field.get("name") for field in details.findall("Field") if field.get("locked") == "1"}
         values = {"title": title, "titleSort": title, "originallyAvailableAt": game_date,
                   "contentRating": "E", "studio": "NFL"}
@@ -215,10 +215,10 @@ class Plex:
         changes = {}
         for field, value in values.items():
             upgrade_summary = field == "summary" and basic_summary and details.get("summary") == basic_summary
-            if preserve_existing and (field not in {"editionTitle", "summary"} or
-                                      (details.get(field) and not upgrade_summary)):
+            if preserve_existing and details.get(field) and not upgrade_summary:
                 continue
-            if field not in locked or upgrade_summary:
+            if (field not in locked or upgrade_summary or replace_existing) and (
+                    not replace_existing or details.get(field) != value):
                 changes[field + ".value"] = value
                 changes[field + ".locked"] = 1
         if collections:

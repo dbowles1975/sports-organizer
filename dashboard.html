@@ -69,8 +69,9 @@
     <tbody id="jobs"></tbody></table></div>
   </section>
   <section>
-    <h2>Update existing Chiefs games</h2>
-    <p>Preview Edition, Summary, Collections, and missing artwork for games already in Plex. Existing artwork and video files stay in place.</p>
+    <h2>Update existing NFL games</h2>
+    <p>Preview metadata and artwork for games already in Plex. The default fills missing fields and keeps existing video files and artwork.</p>
+    <label><span><input id="replace" type="checkbox"> Replace existing Plex metadata and artwork</span></label>
     <button id="scan">Preview library</button>
     <button id="next" hidden>Next page</button>
     <button id="apply" hidden>Apply selected</button>
@@ -182,8 +183,9 @@
   };
   async function scan(start) {
     byId('scan').disabled = byId('next').disabled = byId('apply').disabled = true;
+    byId('replace').disabled = true;
     try {
-      const data = await request('/backfill/preview', {start});
+      const data = await request('/backfill/preview', {start, replace_existing: byId('replace').checked});
       if (!csrf) return;
       byId('backfill').replaceChildren();
       nextPage = data.next;
@@ -210,26 +212,36 @@
       }
       message(data.items.length ? 'Preview ready.' : 'No Plex movies on this page.');
     } catch (error) { message(error.message); }
-    finally { byId('scan').disabled = byId('next').disabled = byId('apply').disabled = false; }
+    finally { byId('scan').disabled = byId('next').disabled = byId('apply').disabled = byId('replace').disabled = false; }
   }
+  byId('replace').onchange = () => {
+    byId('backfill').replaceChildren();
+    nextPage = null;
+    byId('next').hidden = byId('apply').hidden = true;
+  };
   byId('scan').onclick = () => scan(0);
   byId('next').onclick = () => scan(nextPage);
   byId('apply').onclick = async () => {
     const selected = [...byId('backfill').querySelectorAll('input:checked')];
-    if (!selected.length || !confirm('Apply updates to ' + selected.length + ' selected Plex games?')) return;
+    const replace = byId('replace').checked;
+    if (!selected.length || !confirm((replace ? 'Replace existing metadata and artwork for ' : 'Apply updates to ') +
+        selected.length + ' selected Plex games?')) return;
     byId('scan').disabled = byId('next').disabled = byId('apply').disabled = true;
+    byId('replace').disabled = true;
     try {
       for (const choice of selected) {
         if (!csrf) break;
         const preview = choice.closest('section').querySelector('pre');
         try {
-          await request('/backfill/apply', choice.dataset);
+          await request('/backfill/apply', {
+            id: choice.dataset.id, signature: choice.dataset.signature, replace_existing: replace
+          });
           preview.textContent = 'Updated in Plex.';
           choice.checked = false;
           choice.disabled = true;
         } catch (error) { preview.textContent = error.message; }
       }
-    } finally { byId('scan').disabled = byId('next').disabled = byId('apply').disabled = false; }
+    } finally { byId('scan').disabled = byId('next').disabled = byId('apply').disabled = byId('replace').disabled = false; }
   };
 </script>
 </html>

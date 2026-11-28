@@ -14,6 +14,37 @@ from test_organizer import game
 
 
 class MetadataTests(unittest.TestCase):
+    def test_backfill_can_replace_artwork_for_non_chiefs_game(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = Config(root / "data", {"nfl": (root, root)}, "x" * 24, dry_run=False,
+                            game_thumbs_url="http://game-thumbs")
+            with closing(Organizer(config)) as service:
+                service.plex = Plex("http://plex:32400", "secret", "23")
+                video = ET.fromstring(
+                    '<Video ratingKey="5" librarySectionID="23" title="Manual title" thumb="/poster/1" '
+                    'art="/art/1"><Field name="title" locked="1"/>'
+                    '<Media><Part file="/nfl/other/2026 - Week 01 - Jets at Bills.mkv"/></Media></Video>'
+                )
+                service.schedule_rows = Mock(return_value=[game(week="1", home="BUF")])
+                service.plex.videos_page = Mock(return_value=([video], 1))
+                service.plex.game_details = Mock(return_value=video)
+                service.plex.apply_game_changes = Mock()
+                default = service.backfill_preview(0)["items"][0]
+                self.assertIsNone(default["poster"])
+                self.assertIsNone(default["background"])
+                self.assertNotIn("title.value", default["changes"])
+                replacement = service.backfill_preview(0, True)["items"][0]
+                self.assertIn("Replace", replacement["poster"])
+                self.assertIn("Replace", replacement["background"])
+                self.assertEqual(replacement["changes"]["title.value"], "2026 - Week 01 - Jets at Bills")
+                with self.assertRaisesRegex(ValueError, "Preview this item again"):
+                    service.backfill_apply("5", replacement["signature"])
+                video.set("thumb", "/poster/2")
+                with self.assertRaisesRegex(ValueError, "Preview this item again"):
+                    service.backfill_apply("5", replacement["signature"], True)
+                service.plex.apply_game_changes.assert_not_called()
+
     def test_dashboard_session_requires_csrf_and_does_not_authenticate_webhooks(self):
         salt = b"x" * 16
         password_hash = f"scrypt:{salt.hex()}:{password_digest('test-password', salt).hex()}"
