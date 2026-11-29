@@ -14,6 +14,59 @@ from test_organizer import game
 
 
 class MetadataTests(unittest.TestCase):
+    def test_historical_artwork_only_does_not_write_metadata_or_mark_complete(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = Config(root / "data", {"nfl": (root, root)}, "x" * 24, dry_run=False,
+                            game_thumbs_url="http://game-thumbs")
+            with closing(Organizer(config)) as service:
+                service.plex = Plex("http://plex:32400", "secret", "23")
+                video = ET.fromstring('<Video ratingKey="5" librarySectionID="23" title="Oilers at Chiefs">'
+                                      '<Media><Part file="/nfl/1980 - Week 06 - Oilers at Chiefs.mkv"/></Media></Video>')
+                service.plex.videos_page = Mock(return_value=([video], 1))
+                service.plex.game_details = Mock(return_value=video)
+                service.plex.upload_poster = Mock()
+                service.plex.upload_background = Mock()
+                service.plex.apply_game_changes = Mock()
+                service.schedule_rows = Mock(return_value=[game(season="1999")])
+                with patch("organizer.wikipedia_historical_week") as wiki, patch("organizer.poster_for") as poster, \
+                     patch("organizer.background_for") as background:
+                    item = service.backfill_preview(0, historical_artwork_only=True, rename_files=True)["items"][0]
+                    self.assertEqual(item["status"], "Artwork only")
+                    self.assertEqual(item["changes"], {})
+                    self.assertIsNone(item["rename_to"])
+                    self.assertEqual(service.backfill_apply("5", item["signature"], historical_artwork_only=True)["status"],
+                                     "artwork updated")
+                    wiki.assert_not_called()
+                    self.assertEqual(poster.call_args.args[2:], ("Titans", "Chiefs"))
+                    self.assertEqual(background.call_args.args[2:], ("Titans", "Chiefs"))
+                service.plex.apply_game_changes.assert_not_called()
+                self.assertEqual(service.backfill_completed(0)["items"], [])
+
+    def test_backfill_season_keeps_january_playoff_and_sorts_actual_game_date(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with closing(Organizer(Config(root / "data", {"nfl": (root, root)}, "x" * 24))) as service:
+                service.plex = Plex("http://plex:32400", "secret", "23")
+                titles = ["2021 - AFC Championship - Bengals at Chiefs",
+                          "2021 - Week 01 - Browns at Chiefs", "2022 - Week 1 - Chiefs at Cardinals"]
+                videos = [ET.fromstring(f'<Video ratingKey="{i}" title="{title}" year="2022"><Media>'
+                                        f'<Part file="/nfl/{title}.mkv"/></Media></Video>')
+                          for i, title in enumerate(titles, 1)]
+                service.schedule_rows = Mock(return_value=[
+                    game(day="2022-01-30", season="2021", kind="CON", week="21", away="CIN", home="KC"),
+                    game(day="2021-09-12", season="2021", week="1", away="CLE", home="KC"),
+                    game(day="2022-09-11", season="2022", week="1", away="KC", home="ARI"),
+                ])
+                service.plex.videos_page = Mock(return_value=(videos, len(videos)))
+                service.plex.game_details = Mock(side_effect=lambda key: videos[int(key) - 1])
+                self.assertEqual(service.backfill_available_seasons(), [2022, 2021])
+                with patch("organizer.chiefs_game_details", return_value={}):
+                    items = service.backfill_preview(0, season=2021, date_order="asc")["items"]
+                self.assertEqual([item["date"] for item in items], ["2021-09-12", "2022-01-30"])
+                self.assertEqual(items[-1]["title"], titles[0])
+                self.assertTrue(items[-1]["signature"])
+
     def test_chiefs_preseason_can_use_schedule_table_without_game_details(self):
         parser = SeasonGameDetails()
         parser.feed("""<h2>Preseason</h2><h3>Schedule</h3><table>
@@ -341,6 +394,9 @@ class MetadataTests(unittest.TestCase):
                     del video.attrib["editionTitle"]
                     self.assertEqual(service.backfill_apply("20", item["signature"])["status"], "updated")
                     self.assertEqual(service.backfill_preview(0)["items"], [])
+                    all_games = service.backfill_preview(0, include_completed=True)["items"]
+                    self.assertEqual(all_games[0]["status"], "Completed")
+                    self.assertNotIn("signature", all_games[0])
                     self.assertEqual(service.backfill_completed(0)["items"][0]["id"], "20")
                     self.assertEqual(service.backfill_apply("20", item["signature"])["status"], "already completed")
                     service.plex.apply_game_changes.assert_called_once()

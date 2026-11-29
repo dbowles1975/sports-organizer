@@ -1,4 +1,10 @@
-# Sports Organizer 1.6.2
+# Sports Organizer 1.6.3
+
+- Refreshes dashboard sign-in with a responsive branded card and inline errors.
+- Adds a season filter, game-date sorting, and an all-games view with backfill status.
+- Adds artwork-only backfill for identifiable historical matchups when you prefer to leave Plex metadata and file paths in place.
+
+## Sports Organizer 1.6.2
 
 - Matches Chiefs preseason games from Wikipedia's schedule table when detailed game summaries are unavailable.
 - Enables Game Thumbs artwork for matched historical games using current franchise logos.

@@ -12,6 +12,40 @@
   .brand img { width: clamp(3rem, 10vw, 6rem); height: auto; }
   .brand h1 { margin: 0; }
   [hidden] { display: none !important; }
+  body.signed-out {
+    box-sizing: border-box;
+    max-width: none;
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: grid;
+    place-items: center;
+    padding: 1.25rem;
+    background:
+      radial-gradient(ellipse at 50% -10%, #473023 0%, transparent 55%),
+      radial-gradient(ellipse at 10% 75%, #172c45 0%, transparent 48%),
+      #101827;
+  }
+  .login-card {
+    box-sizing: border-box;
+    width: min(100%, 26rem);
+    padding: clamp(1.35rem, 5vw, 2rem);
+    background: linear-gradient(145deg, #1c2738, #131c2c 75%);
+    border: 1px solid #445064;
+    border-top-color: #ed8d51;
+    border-radius: 1rem;
+    box-shadow: 0 24px 60px #080b13a6;
+  }
+  .login-brand { display: flex; align-items: center; gap: .75rem; font-weight: 700; }
+  .login-brand img { width: 2.8rem; height: 2.8rem; }
+  .login-card h1 { font-size: clamp(1.6rem, 6vw, 2rem); letter-spacing: -.035em; margin: 1.3rem 0 .35rem; }
+  .login-card p { margin: 0 0 1.45rem; color: #bfc9d9; font-size: .9rem; line-height: 1.5; }
+  .login-card form { display: grid; gap: .9rem; }
+  .login-card label { gap: .4rem; font-size: .875rem; font-weight: 600; }
+  .login-card input { width: 100%; min-height: 46px; font-size: 1rem; background: #0d1522; border-color: #52617a; }
+  .login-card button { width: 100%; margin-top: .25rem; border: 0; background: #ff983f; color: #21150f; font-weight: 750; }
+  .login-card button:disabled { opacity: .7; cursor: wait; }
+  .login-error { color: #ffb3a6; font-size: .875rem; line-height: 1.45; }
+  .login-error:empty { display: none; }
   section { background: #1a263b; padding: 1rem; margin: 1rem 0; border-radius: .65rem; }
   h1, h2 { margin: 0 0 .6rem; }
   form { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
@@ -35,6 +69,7 @@
   .preview-table th:nth-child(1) { width: 4rem; }
   .preview-table th:nth-child(3) { width: 9rem; }
   .preview-table th:nth-child(4) { width: 12rem; }
+  .preview-table th:nth-child(5) { width: 8rem; }
   .completed-table th:nth-child(1) { width: 30%; }
   .completed-table th:nth-child(3) { width: 10rem; }
   .completed-table th:nth-child(4) { width: 5rem; }
@@ -73,13 +108,20 @@
     .compact-table td { height: auto; }
   }
 </style>
-<header><div class="brand"><img src="/logo.png" alt=""><h1>Sports Organizer</h1></div><button id="signout" hidden>Sign out</button></header>
-<form id="signin">
-  <label>Username <input name="username" required autocomplete="username" autocapitalize="none"></label>
-  <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
-  <button>Sign in</button>
-</form>
-<p id="message" role="status"></p>
+<body class="signed-out">
+<header id="dashboard-header" hidden><div class="brand"><img src="/logo.png" alt=""><h1>Sports Organizer</h1></div><button id="signout">Sign out</button></header>
+<section class="login-card" id="login-card" aria-labelledby="login-heading">
+  <div class="login-brand"><img src="/logo.png" alt=""><span>Sports Organizer</span></div>
+  <h1 id="login-heading">Welcome back</h1>
+  <p>Sign in to manage your jobs and Plex library.</p>
+  <form id="signin">
+    <label>Username <input name="username" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+    <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
+    <button id="signin-button" type="submit">Sign in</button>
+    <div id="login-error" class="login-error" role="alert"></div>
+  </form>
+</section>
+<p id="message" role="status" hidden></p>
 <main id="dashboard" hidden>
   <section><h2>Service health</h2><p id="health"></p></section>
   <section>
@@ -116,6 +158,14 @@
     <label><span><input id="replace" type="checkbox"> Replace existing Plex metadata and artwork</span></label>
     <label><span><input id="hide-pre-schedule" type="checkbox"> Hide games older than the available schedule</span></label>
     <label><span><input id="rename-files" type="checkbox"> Rename files and folders to the standard game title</span></label>
+    <label>Season <select id="backfill-season"><option value="">All seasons</option></select></label>
+    <label>Historical games
+      <select id="historical-mode">
+        <option value="wikipedia">Use verified Wikipedia details</option>
+        <option value="artwork">Poster and background only</option>
+      </select>
+    </label>
+    <label><span><input id="include-completed" type="checkbox"> Show all library games, including completed</span></label>
     <button id="scan">Preview library</button>
     <button id="cancel-redo" hidden>Back to pending games</button>
     <button id="next" hidden>Next page</button>
@@ -124,7 +174,7 @@
     <button id="refresh-renames">Refresh rename status</button>
     <div class="table" id="backfill-table" hidden>
       <table class="backfill-table compact-table preview-table">
-        <thead><tr><th>Select</th><th>Game</th><th>Proposed changes</th><th>Status</th></tr></thead>
+        <thead><tr><th>Select</th><th>Game</th><th>Proposed changes</th><th>Status</th><th id="backfill-date-heading" aria-sort="none"><button id="backfill-date-sort">Game date</button></th></tr></thead>
         <tbody id="backfill"></tbody>
       </table>
     </div>
@@ -188,6 +238,8 @@
   let nextPage = null;
   let completedNext = null;
   let redoItem = null;
+  let backfillDateOrder = '';
+  let seasonsLoaded = false;
   let busy = false;
   let artworkLoaded = false;
   let recentJobs = [];
@@ -210,14 +262,21 @@
     }
     return data;
   }
-  function message(text) { byId('message').textContent = text; }
+  function message(text) {
+    const id = byId('login-card').hidden ? 'message' : 'login-error';
+    byId(id).textContent = text;
+  }
   function sentenceCase(value) {
     return value ? value.charAt(0).toUpperCase() + value.slice(1).replaceAll('_', ' ') : '';
   }
   function signedIn(active) {
-    byId('signin').hidden = active;
-    byId('signout').hidden = !active;
+    document.body.classList.toggle('signed-out', !active);
+    byId('login-card').hidden = active;
+    byId('dashboard-header').hidden = !active;
+    byId('message').hidden = !active;
     byId('dashboard').hidden = !active;
+    byId('message').textContent = '';
+    byId('login-error').textContent = '';
   }
   async function refresh() {
     const [health, data] = await Promise.all([request('/health'), request('/jobs')]);
@@ -268,6 +327,11 @@
   byId('job-filter').onchange = renderJobs;
   byId('signin').onsubmit = async event => {
     event.preventDefault();
+    const button = byId('signin-button');
+    if (button.disabled) return;
+    button.disabled = true;
+    button.textContent = 'Signing in…';
+    message('');
     try {
       const data = await request('/dashboard/login', Object.fromEntries(new FormData(event.target)), {'X-Dashboard-Login': '1'});
       csrf = data.csrf;
@@ -276,6 +340,10 @@
       signedIn(true);
       message('');
     } catch (error) { csrf = ''; message(error.message); }
+    finally {
+      button.disabled = false;
+      button.textContent = 'Sign in';
+    }
   };
   byId('signout').onclick = async () => {
     try { await request('/dashboard/logout', {}); }
@@ -285,6 +353,8 @@
     for (const id of ['jobs', 'result', 'health']) byId(id).replaceChildren();
     resetBackfill();
     setRedoItem(null);
+    seasonsLoaded = false;
+    byId('backfill-season').length = 1;
     byId('completed-items').replaceChildren();
     byId('missing-items').replaceChildren();
     byId('missing-status').textContent = '';
@@ -313,12 +383,17 @@
   };
   function backfillOptions() {
     return {replace_existing: byId('replace').checked, hide_pre_schedule: byId('hide-pre-schedule').checked,
-            rename_files: byId('rename-files').checked};
+            rename_files: byId('rename-files').checked,
+            season: byId('backfill-season').value ? Number(byId('backfill-season').value) : null,
+            date_order: backfillDateOrder,
+            include_completed: byId('include-completed').checked,
+            historical_artwork_only: byId('historical-mode').value === 'artwork'};
   }
   function setBackfillBusy(value) {
     busy = value;
     for (const id of ['scan', 'next', 'apply', 'apply-all', 'replace', 'hide-pre-schedule', 'rename-files', 'cancel-redo',
-      'automated-tab', 'pending-tab', 'completed-tab', 'missing-tab', 'completed-next']) byId(id).disabled = value;
+      'automated-tab', 'pending-tab', 'completed-tab', 'missing-tab', 'completed-next',
+      'backfill-season', 'backfill-date-sort', 'include-completed', 'historical-mode']) byId(id).disabled = value;
   }
   function setRedoItem(item) {
     redoItem = item;
@@ -383,8 +458,16 @@
       resetBackfill();
     }
     showView('pending');
+    loadBackfillSeasons().catch(error => message(error.message));
     refreshRenames().catch(error => message(error.message));
   };
+  async function loadBackfillSeasons() {
+    if (seasonsLoaded) return;
+    const {seasons} = await request('/backfill/seasons');
+    if (!csrf || seasonsLoaded) return;
+    for (const season of seasons) byId('backfill-season').add(new Option(String(season), String(season)));
+    seasonsLoaded = true;
+  }
   byId('refresh-renames').onclick = () => refreshRenames().catch(error => message(error.message));
   byId('completed-tab').onclick = () => showCompleted(0);
   byId('completed-next').onclick = () => showCompleted(completedNext);
@@ -481,7 +564,10 @@
       proposal.dataset.label = 'Proposed changes';
       const status = row.insertCell();
       status.dataset.label = 'Status';
-      appendCellLine(status, item.warning || (item.signature ? 'Ready' : ''));
+      appendCellLine(status, item.status || (item.signature ? 'Pending backfill' : 'Pending review'));
+      const day = row.insertCell();
+      day.dataset.label = 'Game date';
+      appendCellLine(day, item.date || 'Unknown');
       if (proposed || item.warning) {
         const view = document.createElement('button');
         view.textContent = proposed ? 'View changes' : 'View warning';
@@ -522,6 +608,21 @@
     finally { setBackfillBusy(false); }
   }
   byId('replace').onchange = byId('hide-pre-schedule').onchange = byId('rename-files').onchange = resetBackfill;
+  byId('historical-mode').onchange = byId('include-completed').onchange = () => {
+    resetBackfill();
+    scan(0);
+  };
+  byId('backfill-season').onchange = () => {
+    setRedoItem(null);
+    resetBackfill();
+    scan(0);
+  };
+  byId('backfill-date-sort').onclick = () => {
+    backfillDateOrder = backfillDateOrder === 'asc' ? 'desc' : 'asc';
+    byId('backfill-date-heading').setAttribute('aria-sort', backfillDateOrder === 'asc' ? 'ascending' : 'descending');
+    byId('backfill-date-sort').textContent = backfillDateOrder === 'asc' ? 'Game date ↑' : 'Game date ↓';
+    scan(0);
+  };
   byId('scan').onclick = () => scan(0);
   byId('next').onclick = () => scan(nextPage);
   async function applyGames(items, options) {
@@ -535,10 +636,16 @@
       try {
         const result = await request('/backfill/apply', {
           id: item.id, signature: item.signature, replace_existing: options.replace_existing,
-          rename_files: options.rename_files, redo: Boolean(options.redo)
+          rename_files: options.rename_files, redo: Boolean(options.redo),
+          historical_artwork_only: options.historical_artwork_only
         });
         if (result.status === 'rename queued') queued++; else updated++;
-        if (row) row.remove();
+        if (row && (result.status === 'artwork updated' || byId('include-completed').checked) &&
+            result.status !== 'rename queued') {
+          row.cells[0].replaceChildren();
+          row.cells[3].replaceChildren();
+          appendCellLine(row.cells[3], result.status === 'artwork updated' ? 'Artwork updated · Pending review' : 'Completed');
+        } else if (row) row.remove();
       } catch (error) {
         if (row) {
           row.cells[3].replaceChildren();
@@ -676,4 +783,5 @@
     } catch (error) { byId('artwork-status').textContent = error.message; }
   };
 </script>
+</body>
 </html>
