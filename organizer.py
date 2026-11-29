@@ -28,11 +28,11 @@ from pathlib import Path, PurePosixPath
 from dashboard_auth import DashboardAuth
 from nfl_metadata import (
     DEFAULT_BACKGROUND_STYLE, DEFAULT_POSTER_STYLE, Plex, afl_1962_details, background_for, base_url,
-    chiefs_game_details, chiefs_preseason_details, fetch_matchup_image, poster_for, validate_artwork_style,
+    chiefs_game_details, chiefs_preseason_details, chiefs_season_details, fetch_matchup_image, poster_for, validate_artwork_style,
 )
 
 LOG = logging.getLogger("organizer")
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 VIDEOS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".webm"}
 SCHEDULE_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
 
@@ -447,6 +447,37 @@ def wikipedia_backfill_game(names):
     teams = [SHORT[away], SHORT[home]]
     title = f"{season} - Preseason - Week {week:02d} - {teams[0]} at {teams[1]}"
     return title, game_date, None, details, [opponent], teams
+
+
+def wikipedia_historical_week(key):
+    season, round_name, away, home = key
+    if "KC" not in (away, home) or not round_name.startswith("week "):
+        return None
+    week = int(round_name.split()[1])
+    direction = r"at" if away == "KC" else r"vs\.?"
+    opponent = home if away == "KC" else away
+    regular = False
+    matches = []
+    for heading, fields in chiefs_season_details(int(season), date.today()):
+        if re.match(r"^Regular season\b", heading, re.I):
+            regular = True
+        elif re.match(r"^(?:Postseason|Playoffs|Standings|References)\b", heading, re.I):
+            regular = False
+        match = re.fullmatch(rf"Week\s+0?{week}:\s+{direction}\s+(.+)", heading, re.I)
+        if regular and match and "date" in fields and TEAMS.get(normalized(match[1])) == opponent:
+            matches.append((match[1], fields))
+    if len(matches) != 1:
+        return None
+    team_name, fields = matches[0]
+    published = fields["date"][1]
+    if not re.search(r"[0-9]{4}$", published):
+        published += f", {int(season) + int(published.startswith('January '))}"
+    game_date = datetime.strptime(published, "%B %d, %Y").date()
+    if game_date.year != int(season) and (game_date.year != int(season) + 1 or game_date.month != 1):
+        return None
+    nickname = team_name.split()[-1]
+    matchup = f"Chiefs at {nickname}" if away == "KC" else f"{nickname} at Chiefs"
+    return f"{season} - Week {week:02d} - {matchup}", game_date.isoformat(), None, fields, [nickname], None
 
 
 class Organizer:
@@ -977,17 +1008,22 @@ class Organizer:
         predates = years and max(years) < min(int(row["season"]) for row in rows)
         if predates and hide_pre_schedule:
             raise GamePredatesSchedule("This game predates the available NFL schedule and needs a verified historical match")
-        matches = [index.get(key, []) for name in names if (key := organized_nfl_key(name)) is not None]
+        keys = {key for name in names if (key := organized_nfl_key(name)) is not None}
+        if len(keys) > 1:
+            raise ValueError("The organized file or folder name does not identify one consistent NFL game")
         historical = None
-        if matches:
-            if any(len(found) != 1 for found in matches) or any(found[0] != matches[0][0] for found in matches):
+        if predates:
+            historical = wikipedia_historical_week(next(iter(keys))) if keys else wikipedia_backfill_game(names)
+            if not historical:
+                raise GamePredatesSchedule("This game predates the available NFL schedule and needs a verified historical match")
+        elif keys:
+            matches = index.get(next(iter(keys)), [])
+            if len(matches) != 1:
                 raise ValueError("The organized file or folder name does not identify one consistent NFL game")
-            row = matches[0][0]
+            row = matches[0]
         else:
             historical = wikipedia_backfill_game(names)
             if not historical:
-                if predates:
-                    raise GamePredatesSchedule("This game predates the available NFL schedule and needs a verified historical match")
                 if not re.match(r"(?i)^nfl[ ._-]", path.name):
                     raise ValueError("Use a season, week or playoff round, and matchup in the video or folder name")
                 row, _, _ = nfl_game(path.name, rows)

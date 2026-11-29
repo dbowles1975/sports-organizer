@@ -14,6 +14,16 @@ from test_organizer import game
 
 
 class MetadataTests(unittest.TestCase):
+    def test_historical_oilers_name_keeps_era_identity(self):
+        from organizer import wikipedia_historical_week
+        fields = {"date": ("Date", "October 12"), "referee": ("Referee", "Bob McElwee")}
+        sections = [("Preseason", {}), ("Week 6: vs. Houston Oilers", fields), ("Regular season", {}),
+                    ("Week 6: vs. Houston Oilers", fields)]
+        with patch("organizer.chiefs_season_details", return_value=sections):
+            result = wikipedia_historical_week(organized_nfl_key("1980 - Week 06 - Oilers at Chiefs"))
+        self.assertEqual(result, ("1980 - Week 06 - Oilers at Chiefs", "1980-10-12",
+                                  None, fields, ["Oilers"], None))
+
     def test_backfill_rename_recovers_between_file_and_folder_and_waits_for_plex(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

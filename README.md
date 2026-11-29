@@ -4,7 +4,7 @@
 
 Organize completed NFL and UFC video copies into consistently named event folders on a NAS. Accepts Sportarr completion webhooks, offers polling, exposes an authenticated JSON API, and sends Pushover notifications after successful moves.
 
-**Source version: 1.6.0.** Includes a web dashboard and Plex backfill for existing NFL games.
+**Source version: 1.6.1.** Includes a web dashboard and Plex backfill for existing NFL games.
 
 ## Folder routes and naming
 
@@ -111,10 +111,10 @@ Health and startup logs identify the image version. Existing completed files are
 Build on the Docker host from this directory:
 
 ```sh
-docker build -t sports-organizer:1.6.0-local .
+docker build -t sports-organizer:1.6.1-local .
 ```
 
-In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.6.0-local`
+In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.6.1-local`
 (or replace the current image value if it is literal). Add the following environment
 entries to the service if deploying from an older stack definition. Keep the current
 mounts, network, and data directory. Disable the option to pull the image when
@@ -223,7 +223,8 @@ and can add Game Thumbs artwork if Plex reports none. Enable **Replace existing
 Plex metadata and artwork** before previewing to explicitly opt in to replacing
 existing values and artwork for selected games. Existing collections and video
 files are preserved in both modes. Backfill can also match Chiefs preseason
-games with unique Wikipedia game details and the 1962 AFL Championship.
+games, historical Chiefs regular-season games with unique Wikipedia game
+details, and the 1962 AFL Championship.
 Other games outside the schedule's coverage need a verified historical source.
 Applying changes requires
 `DRY_RUN=false`. If a Plex item changes after preview, preview it again.

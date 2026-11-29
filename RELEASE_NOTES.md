@@ -1,4 +1,9 @@
-# Sports Organizer 1.6.0
+# Sports Organizer 1.6.1
+
+- Matches historical Chiefs regular-season games using verified Wikipedia game details when the primary schedule has no coverage.
+- Keeps the historical opponent name and uses spoiler-free details for Plex summaries.
+
+## Sports Organizer 1.6.0
 
 - Adds opt-in file and folder renames with path previews, destination protection, and a Plex scan before metadata updates.
 - Adds separate poster and background style pickers, with Game Thumbs samples and custom style numbers.
