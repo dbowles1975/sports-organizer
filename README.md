@@ -4,7 +4,7 @@
 
 Organize completed NFL and UFC video copies into consistently named event folders on a NAS. Accepts Sportarr completion webhooks, offers polling, exposes an authenticated JSON API, and sends Pushover notifications after successful moves.
 
-**Source version: 1.5.0.** Includes a web dashboard and Plex backfill for existing NFL games.
+**Source version: 1.6.0.** Includes a web dashboard and Plex backfill for existing NFL games.
 
 ## Folder routes and naming
 
@@ -111,10 +111,10 @@ Health and startup logs identify the image version. Existing completed files are
 Build on the Docker host from this directory:
 
 ```sh
-docker build -t sports-organizer:1.5.0-local .
+docker build -t sports-organizer:1.6.0-local .
 ```
 
-In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.5.0-local`
+In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.6.0-local`
 (or replace the current image value if it is literal). Add the following environment
 entries to the service if deploying from an older stack definition. Keep the current
 mounts, network, and data directory. Disable the option to pull the image when
@@ -202,6 +202,11 @@ Polling deduplicates unchanged files: putting back the same file may return an e
 
 ## API
 
+Use **Artwork styles** in the dashboard to compare Game Thumbs samples and save
+independent poster and background style numbers. The defaults are 99 and 6.
+Saved choices apply to newly fetched artwork. To change artwork already in Plex,
+use the explicit replacement option in backfill.
+
 Set `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD_HASH` in the stack. Generate
 the hash from the source directory with `python3 dashboard_auth.py`, or run
 `docker run --rm -it IMAGE python /app/dashboard_auth.py` with your dashboard
@@ -217,9 +222,23 @@ Summary fields, can upgrade the old generated summary, adds missing Collections,
 and can add Game Thumbs artwork if Plex reports none. Enable **Replace existing
 Plex metadata and artwork** before previewing to explicitly opt in to replacing
 existing values and artwork for selected games. Existing collections and video
-files are preserved in both modes. Games outside the schedule's coverage need
-a verified historical source. Applying changes requires
+files are preserved in both modes. Backfill can also match Chiefs preseason
+games with unique Wikipedia game details and the 1962 AFL Championship.
+Other games outside the schedule's coverage need a verified historical source.
+Applying changes requires
 `DRY_RUN=false`. If a Plex item changes after preview, preview it again.
+
+To fix on-disk names, check **Rename files and folders** before previewing.
+The preview shows the original and proposed paths. Renames are limited to
+videos and single-game folders directly under the configured NFL root. The
+mount must support protected renames. Existing destinations are rejected.
+After a rename, Sports Organizer scans Plex and waits for the new video path
+before applying metadata. Use **Refresh rename status** to check progress.
+
+The **Missing games** view compares past regular-season and playoff games
+from a selected nflverse season with the paths in the configured Plex library.
+It defaults to the Chiefs. Leave Team empty to check all teams. Unrecognized
+filenames can cause false missing results.
 
 All endpoints require `Authorization: Bearer <API_TOKEN>`. Use http://127.0.0.1:8383 from the Docker host, or your configured reachable host address. A normal browser address-bar visit does not attach a bearer token. JSON request bodies are limited to 8192 bytes.
 

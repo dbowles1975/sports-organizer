@@ -52,7 +52,11 @@ class SeasonGameDetails(HTMLParser):
 
 @lru_cache(maxsize=8)
 def chiefs_season_details(season, refresh_day):
-    url = f"https://en.wikipedia.org/wiki/{season}_Kansas_City_Chiefs_season"
+    return wikipedia_game_sections(f"{season}_Kansas_City_Chiefs_season")
+
+
+def wikipedia_game_sections(page):
+    url = "https://en.wikipedia.org/wiki/" + page
     request = urllib.request.Request(url, headers={"User-Agent": "SportsOrganizer/1.2 (https://github.com/dbowles1975/sports-organizer)"})
     with urllib.request.urlopen(request, timeout=8) as response:
         html = response.read(6_000_001)
@@ -62,6 +66,31 @@ def chiefs_season_details(season, refresh_day):
     parser.feed(html.decode("utf-8"))
     parser.close()
     return parser.sections
+
+
+def chiefs_preseason_details(season, week, opponent, chiefs_away):
+    preseason = False
+    matches = []
+    for heading, fields in chiefs_season_details(season, date.today()):
+        if re.match(r"^Preseason\b", heading, re.I):
+            preseason = True
+        elif re.match(r"^(?:Regular season|Postseason)\b", heading, re.I):
+            preseason = False
+        if not preseason:
+            continue
+        direction = r"at" if chiefs_away else r"vs\.?"
+        if re.search(rf"^Week\s+0?{week}:\s+{direction}\s+.*\b{re.escape(opponent)}\b", heading, re.I):
+            if "date" in fields:
+                matches.append(fields)
+    return matches[0] if len(matches) == 1 else {}
+
+
+@lru_cache(maxsize=2)
+def afl_1962_details(refresh_day):
+    sections = wikipedia_game_sections("1962_American_Football_League_Championship_Game")
+    matches = [fields for heading, fields in sections
+               if fields.get("date", ("", ""))[1] == "December 23, 1962"]
+    return matches[0] if len(matches) == 1 else {}
 
 
 def chiefs_game_details(season, game_date, opponent):
@@ -91,19 +120,27 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def poster_for(folder, base, away, home):
-    return matchup_image(folder, base, away, home, "poster", "/cover?style=99")
+DEFAULT_POSTER_STYLE = 99
+DEFAULT_BACKGROUND_STYLE = 6
 
 
-def background_for(folder, base, away, home):
-    return matchup_image(folder, base, away, home, "fanart", "/thumb?aspect=16-9&style=6")
+def poster_for(folder, base, away, home, *, style=DEFAULT_POSTER_STYLE):
+    return matchup_image(folder, base, away, home, "poster", style)
 
 
-def matchup_image(folder, base, away, home, name, endpoint):
-    for suffix in (".jpg", ".jpeg", ".png"):
-        existing = folder / (name + suffix)
-        if existing.is_file():
-            return existing
+def background_for(folder, base, away, home, *, style=DEFAULT_BACKGROUND_STYLE):
+    return matchup_image(folder, base, away, home, "fanart", style)
+
+
+def validate_artwork_style(style):
+    if type(style) is not int or not 1 <= style <= 9999:
+        raise ValueError("Enter a Game Thumbs style number between 1 and 9999")
+    return style
+
+
+def fetch_matchup_image(base, away, home, name, style):
+    style = validate_artwork_style(style)
+    endpoint = f"/cover?style={style}" if name == "poster" else f"/thumb?aspect=16-9&style={style}"
     route = "/nfl/" + "/".join(urllib.parse.quote(name, safe="") for name in (away, home))
     request = urllib.request.Request(base + route + endpoint, headers={"Accept": "image/*"})
     limit = 16 * 1024 * 1024
@@ -117,6 +154,15 @@ def matchup_image(folder, base, away, home, name, endpoint):
         suffix = ".png"
     else:
         raise ValueError(f"Game Thumbs did not return a JPEG or PNG {name}")
+    return data, suffix
+
+
+def matchup_image(folder, base, away, home, name, style):
+    for suffix in (".jpg", ".jpeg", ".png"):
+        existing = folder / (name + suffix)
+        if existing.is_file():
+            return existing
+    data, suffix = fetch_matchup_image(base, away, home, name, style)
     image = folder / (name + suffix)
     with tempfile.NamedTemporaryFile(dir=folder, prefix=f".{name}-", delete=False) as pending:
         temporary = pending.name

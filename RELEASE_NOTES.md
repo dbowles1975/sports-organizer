@@ -1,4 +1,11 @@
-# Sports Organizer 1.5.0
+# Sports Organizer 1.6.0
+
+- Adds opt-in file and folder renames with path previews, destination protection, and a Plex scan before metadata updates.
+- Adds separate poster and background style pickers, with Game Thumbs samples and custom style numbers.
+- Adds automated jobs, pending and completed backfill, and missing-games views, plus an Update all option and an older-games filter.
+- Adds Wikipedia matching for Chiefs preseason games and the 1962 AFL Championship, and recognizes more historical names and playoff spellings.
+
+## Sports Organizer 1.5.0
 
 - Expands backfill to any game in the configured NFL Plex library that matches the schedule.
 - Fills missing metadata and artwork by default, with an explicit replacement option for selected games.

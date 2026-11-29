@@ -25,9 +25,20 @@
   th:first-child, td:first-child { min-width: 3.5rem; white-space: nowrap; }
   th:nth-child(2), td:nth-child(2) { min-width: 14rem; }
   th:last-child, td:last-child { min-width: 9rem; }
+  .backfill-table th + th, .backfill-table td + td { border-left: 1px solid #72839d; }
+  .backfill-table td { white-space: pre-line; }
+  .backfill-table td:first-child { min-width: 3.5rem; }
   .table { overflow-x: auto; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   button { min-height: 44px; }
+  .style-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: .6rem; margin-block: .6rem; }
+  .style-grid button { display: grid; gap: .3rem; align-content: start; padding: .35rem; }
+  .style-grid button[aria-pressed="true"] { outline: 3px solid #ffd77a; background: #eef4ff; }
+  .style-grid img { width: 100%; object-fit: contain; aspect-ratio: 3 / 4; background: #101827; }
+  #background-styles img, #background-sample img { aspect-ratio: 16 / 9; }
+  .style-sample img { display: block; max-width: min(100%, 16rem); margin-block: .5rem; }
+  [aria-label="Dashboard view"] { display: flex; flex-wrap: wrap; gap: .5rem; }
+  [aria-label="Dashboard view"] button[aria-pressed="true"] { background: #eef4ff; font-weight: 700; }
   input, select { max-width: 100%; box-sizing: border-box; }
   @media (max-width: 42rem) {
     body { padding: .75rem; }
@@ -44,6 +55,7 @@
       gap: .4rem; border: 0; padding: .35rem; white-space: normal; }
     td::before { content: attr(data-label); font-weight: 600; }
     td:empty { display: none; }
+    .backfill-table td + td { border-left: 0; }
   }
 </style>
 <header><div class="brand"><img src="/logo.png" alt=""><h1>Sports Organizer</h1></div><button id="signout" hidden>Sign out</button></header>
@@ -63,25 +75,100 @@
     </form>
     <pre id="result" aria-live="polite"></pre>
   </section>
-  <section>
+  <section aria-label="Job and library views">
+    <div role="group" aria-label="Dashboard view">
+      <button id="automated-tab" aria-pressed="true">Automated jobs</button>
+      <button id="pending-tab" aria-pressed="false">Pending backfill</button>
+      <button id="completed-tab" aria-pressed="false">Completed backfill</button>
+      <button id="missing-tab" aria-pressed="false">Missing games</button>
+    </div>
+  </section>
+  <section id="automated-panel">
     <header><h2>Recent jobs</h2><button id="refresh">Refresh</button></header>
+    <label>Move status
+      <select id="job-filter">
+        <option value="">All jobs</option><option value="queued">Queued</option><option value="moving">Moving</option>
+        <option value="completed">Completed</option><option value="review">Needs review</option><option value="previewed">Previewed</option>
+      </select>
+    </label>
     <div class="table"><table><thead><tr><th>Job</th><th>Video</th><th>Move</th><th>Metadata</th><th>Action</th></tr></thead>
     <tbody id="jobs"></tbody></table></div>
   </section>
-  <section>
+  <section id="manual-panel" hidden>
     <h2>Update existing NFL games</h2>
+    <div id="pending-panel">
     <p>Preview metadata and artwork for games already in Plex. The default fills missing fields and keeps existing video files and artwork.</p>
     <label><span><input id="replace" type="checkbox"> Replace existing Plex metadata and artwork</span></label>
+    <label><span><input id="hide-pre-schedule" type="checkbox"> Hide games older than the available schedule</span></label>
+    <label><span><input id="rename-files" type="checkbox"> Rename files and folders to the standard game title</span></label>
     <button id="scan">Preview library</button>
     <button id="next" hidden>Next page</button>
     <button id="apply" hidden>Apply selected</button>
-    <div id="backfill"></div>
+    <button id="apply-all" hidden>Update all</button>
+    <button id="refresh-renames">Refresh rename status</button>
+    <div class="table" id="backfill-table" hidden>
+      <table class="backfill-table">
+        <thead><tr><th>Select</th><th>Game</th><th>Proposed changes</th><th>Status</th></tr></thead>
+        <tbody id="backfill"></tbody>
+      </table>
+    </div>
+    <p id="backfill-progress" role="status"></p>
+    <div id="rename-status"></div>
+    </div>
+    <div id="completed-panel" hidden>
+      <p id="completed-status" role="status"></p>
+      <div class="table" id="completed-table" hidden>
+        <table class="backfill-table">
+          <thead><tr><th>Game</th><th>Video file</th><th>Updated</th></tr></thead>
+          <tbody id="completed-items"></tbody>
+        </table>
+      </div>
+      <button id="completed-next" hidden>Next page</button>
+    </div>
+  </section>
+  <section id="missing-panel" hidden>
+    <h2>Missing games</h2>
+    <p>Compare past regular-season and playoff games with the configured Plex library. Leave team blank to check the whole league.</p>
+    <form id="missing-form">
+      <label>Season <input name="season" type="number" min="1900" max="2100" required></label>
+      <label>Team <input name="team" value="Chiefs"></label>
+      <button>Check library</button>
+    </form>
+    <p id="missing-status" role="status"></p>
+    <div class="table" id="missing-table" hidden>
+      <table class="backfill-table">
+        <thead><tr><th>Game</th><th>Game date</th></tr></thead>
+        <tbody id="missing-items"></tbody>
+      </table>
+    </div>
+  </section>
+  <section>
+    <details id="artwork-settings">
+      <summary>Artwork styles</summary>
+      <p>Compare Game Thumbs styles using Chiefs at Falcons. Enter a custom style number to try styles added by your server.</p>
+      <p id="artwork-status" role="status"></p>
+      <form id="artwork-form" hidden>
+        <label>Poster style <input name="poster" type="number" min="1" max="9999" required></label>
+        <button type="button" id="preview-poster">Preview poster</button>
+        <div id="poster-sample" class="style-sample" aria-live="polite"></div>
+        <div id="poster-styles" class="style-grid" style="flex-basis: 100%"></div>
+        <label>Background style <input name="background" type="number" min="1" max="9999" required></label>
+        <button type="button" id="preview-background">Preview background</button>
+        <div id="background-sample" class="style-sample" aria-live="polite"></div>
+        <div id="background-styles" class="style-grid" style="flex-basis: 100%"></div>
+        <button>Save styles</button>
+      </form>
+    </details>
   </section>
 </main>
 <script>
   const byId = id => document.getElementById(id);
   let csrf = '';
   let nextPage = null;
+  let completedNext = null;
+  let busy = false;
+  let artworkLoaded = false;
+  let recentJobs = [];
   async function request(path, body, headers = {}) {
     const options = {headers};
     if (body !== undefined) {
@@ -102,6 +189,9 @@
     return data;
   }
   function message(text) { byId('message').textContent = text; }
+  function sentenceCase(value) {
+    return value ? value.charAt(0).toUpperCase() + value.slice(1).replaceAll('_', ' ') : '';
+  }
   function signedIn(active) {
     byId('signin').hidden = active;
     byId('signout').hidden = !active;
@@ -110,17 +200,22 @@
   async function refresh() {
     const [health, data] = await Promise.all([request('/health'), request('/jobs')]);
     byId('health').textContent = [
-      health.healthy ? 'Healthy' : 'Needs attention', health.version, health.watch_mode,
+      health.healthy ? 'Healthy' : 'Needs attention', health.version, sentenceCase(health.watch_mode),
       health.dry_run ? 'Dry run enabled' : 'Live moves enabled', health.worker_error
     ].filter(Boolean).join(' · ');
+    recentJobs = data.jobs;
+    renderJobs();
+  }
+  function renderJobs() {
     byId('jobs').replaceChildren();
-    for (const job of data.jobs) {
+    const status = byId('job-filter').value;
+    for (const job of recentJobs.filter(job => !status || job.status === status)) {
       const row = byId('jobs').insertRow();
       const values = [
         job.id, [job.title || job.filename, job.destination].filter(Boolean).join(' — '),
-        [job.status, job.error].filter(Boolean).join(' — '),
+        [sentenceCase(job.status), job.error].filter(Boolean).join(' — '),
         [job.metadata === 'pending' && job.plex_scan_requested &&
-         (!job.metadata_error || job.metadata_error.startsWith('Waiting for Plex')) ? 'Waiting for Plex' : job.metadata,
+         (!job.metadata_error || job.metadata_error.startsWith('Waiting for Plex')) ? 'Waiting for Plex' : sentenceCase(job.metadata),
          job.metadata_error].filter(Boolean).join(' — ')
       ];
       ['Job', 'Video', 'Move', 'Metadata'].forEach((label, index) => {
@@ -148,6 +243,7 @@
       actions.append(button);
     }
   }
+  byId('job-filter').onchange = renderJobs;
   byId('signin').onsubmit = async event => {
     event.preventDefault();
     try {
@@ -163,9 +259,20 @@
     try { await request('/dashboard/logout', {}); }
     catch (error) { message(error.message); return; }
     csrf = '';
-    for (const id of ['jobs', 'result', 'health', 'backfill']) byId(id).replaceChildren();
-    nextPage = null;
-    byId('next').hidden = byId('apply').hidden = true;
+    recentJobs = [];
+    for (const id of ['jobs', 'result', 'health']) byId(id).replaceChildren();
+    resetBackfill();
+    byId('completed-items').replaceChildren();
+    byId('missing-items').replaceChildren();
+    byId('missing-status').textContent = '';
+    byId('missing-table').hidden = true;
+    artworkLoaded = false;
+    byId('artwork-settings').open = false;
+    byId('artwork-form').hidden = true;
+    for (const id of ['poster-styles', 'background-styles', 'poster-sample', 'background-sample']) {
+      byId(id).replaceChildren();
+    }
+    showView('automated');
     signedIn(false);
     message('');
   };
@@ -181,67 +288,319 @@
       byId('result').textContent = JSON.stringify(result, null, 2);
     } catch (error) { byId('result').textContent = error.message; }
   };
-  async function scan(start) {
-    byId('scan').disabled = byId('next').disabled = byId('apply').disabled = true;
-    byId('replace').disabled = true;
+  function backfillOptions() {
+    return {replace_existing: byId('replace').checked, hide_pre_schedule: byId('hide-pre-schedule').checked,
+            rename_files: byId('rename-files').checked};
+  }
+  function setBackfillBusy(value) {
+    busy = value;
+    for (const id of ['scan', 'next', 'apply', 'apply-all', 'replace', 'hide-pre-schedule', 'rename-files',
+      'automated-tab', 'pending-tab', 'completed-tab', 'missing-tab', 'completed-next']) byId(id).disabled = value;
+  }
+  function showView(view) {
+    for (const name of ['automated', 'pending', 'completed', 'missing']) {
+      byId(name + '-panel').hidden = name !== view;
+      byId(name + '-tab').setAttribute('aria-pressed', String(name === view));
+    }
+    byId('manual-panel').hidden = !['pending', 'completed'].includes(view);
+  }
+  async function showCompleted(start) {
+    if (busy) return;
+    setBackfillBusy(true);
+    showView('completed');
+    const status = byId('completed-status');
+    status.textContent = 'Loading completed games…';
     try {
-      const data = await request('/backfill/preview', {start, replace_existing: byId('replace').checked});
+      const data = await request('/backfill/completed', {start});
       if (!csrf) return;
-      byId('backfill').replaceChildren();
+      byId('completed-items').replaceChildren();
+      for (const item of data.items) {
+        const row = byId('completed-items').insertRow();
+        for (const [label, value] of [
+          ['Game', item.title], ['Video file', item.path],
+          ['Updated', new Date(item.completed_at * 1000).toLocaleString()]
+        ]) {
+          const cell = row.insertCell();
+          cell.dataset.label = label;
+          cell.textContent = value;
+        }
+      }
+      completedNext = data.next;
+      byId('completed-next').hidden = completedNext === null;
+      byId('completed-table').hidden = !data.items.length;
+      status.textContent = data.items.length ? '' : 'No completed backfill games yet.';
+    } catch (error) { status.textContent = error.message; }
+    finally { setBackfillBusy(false); }
+  }
+  byId('automated-tab').onclick = () => showView('automated');
+  byId('pending-tab').onclick = () => {
+    showView('pending');
+    refreshRenames().catch(error => message(error.message));
+  };
+  byId('refresh-renames').onclick = () => refreshRenames().catch(error => message(error.message));
+  byId('completed-tab').onclick = () => showCompleted(0);
+  byId('completed-next').onclick = () => showCompleted(completedNext);
+  byId('missing-tab').onclick = () => showView('missing');
+  const today = new Date();
+  byId('missing-form').elements.season.value = today.getFullYear() - (today.getMonth() < 2 ? 1 : 0);
+  byId('missing-form').onsubmit = async event => {
+    event.preventDefault();
+    if (busy) return;
+    setBackfillBusy(true);
+    const button = event.target.querySelector('button');
+    const values = new FormData(event.target);
+    const status = byId('missing-status');
+    button.disabled = true;
+    byId('missing-table').hidden = true;
+    status.textContent = 'Checking the Plex library…';
+    try {
+      const data = await request('/library/missing', {
+        season: Number(values.get('season')), team: values.get('team')
+      });
+      if (!csrf) return;
+      byId('missing-items').replaceChildren();
+      for (const item of data.items) {
+        const row = byId('missing-items').insertRow();
+        for (const [label, value] of [['Game', item.title], ['Game date', item.date]]) {
+          const cell = row.insertCell();
+          cell.dataset.label = label;
+          cell.textContent = value;
+        }
+      }
+      byId('missing-table').hidden = !data.items.length;
+      status.textContent = data.items.length + ' games not found. ' + data.matched + ' matched in Plex.' +
+        (data.unmatched ? ' ' + data.unmatched + ' library entries for this season could not be identified.' : '');
+    } catch (error) { status.textContent = error.message; }
+    finally { button.disabled = false; setBackfillBusy(false); }
+  };
+  function resetBackfill() {
+    byId('backfill').replaceChildren();
+    byId('backfill-progress').textContent = '';
+    nextPage = null;
+    for (const id of ['next', 'apply', 'apply-all', 'backfill-table']) byId(id).hidden = true;
+  }
+  async function refreshRenames() {
+    const {items} = await request('/backfill/renames');
+    if (!csrf) return;
+    const status = byId('rename-status');
+    status.replaceChildren();
+    for (const item of items) {
+      const row = document.createElement('p');
+      row.textContent = item.title + ' — ' + (item.error ||
+        ({rename: 'Rename queued', scan: 'Pending Plex scan', waiting: 'Waiting for Plex'}[item.phase] || item.phase));
+      if (item.phase === 'failed') {
+        const retry = document.createElement('button');
+        retry.textContent = 'Retry rename or metadata';
+        retry.onclick = async () => {
+          if (!confirm('Retry renaming or updating ' + item.title + '?')) return;
+          retry.disabled = true;
+          try { await request('/backfill/renames/retry', {id: item.id}); await refreshRenames(); }
+          catch (error) { message(error.message); retry.disabled = false; }
+        };
+        row.append(' ', retry);
+      }
+      status.append(row);
+    }
+  }
+  function renderBackfill(items) {
+    byId('backfill').replaceChildren();
+    byId('backfill-table').hidden = !items.length;
+    for (const item of items) {
+      const row = byId('backfill').insertRow();
+      const select = row.insertCell();
+      select.dataset.label = 'Select';
+      const title = item.title || 'Plex item';
+      if (item.signature) {
+        const choice = document.createElement('input');
+        choice.type = 'checkbox';
+        choice.setAttribute('aria-label', 'Select ' + title);
+        choice.dataset.id = item.id;
+        choice.dataset.signature = item.signature;
+        select.append(choice);
+        row.dataset.id = item.id;
+      }
+      const changes = Object.entries(item.changes || {}).map(([key, value]) =>
+        (key.startsWith('collection[') ? 'Collection' : ({
+          title: 'Title', titleSort: 'Sort title', originallyAvailableAt: 'Release date',
+          contentRating: 'Content rating', studio: 'Studio', editionTitle: 'Edition', summary: 'Summary'
+        }[key.replace('.value', '')] || key)) + ': ' + value);
+      const rename = item.rename_to ? 'Rename from: ' + item.path + '\nRename to: ' + item.rename_to : '';
+      const proposed = [...changes, item.poster, item.background, rename].filter(Boolean).join('\n');
+      for (const [label, value] of [
+        ['Game', title], ['Proposed changes', proposed || 'No proposed changes'], ['Status', item.warning || '']
+      ]) {
+        const cell = row.insertCell();
+        cell.dataset.label = label;
+        cell.textContent = value;
+      }
+    }
+  }
+  async function scan(start) {
+    if (busy) return;
+    setBackfillBusy(true);
+    try {
+      const data = await request('/backfill/preview', {start, ...backfillOptions()});
+      await refreshRenames();
+      if (!csrf) return;
+      renderBackfill(data.items);
       nextPage = data.next;
       byId('next').hidden = nextPage === null;
       byId('apply').hidden = !data.items.some(item => item.signature);
-      for (const item of data.items) {
-        const card = document.createElement('section');
-        const label = document.createElement('label');
-        label.textContent = item.title || 'Plex item';
-        if (item.signature) {
-          const choice = document.createElement('input');
-          choice.type = 'checkbox';
-          choice.dataset.id = item.id;
-          choice.dataset.signature = item.signature;
-          label.prepend(choice);
-        }
-        const preview = document.createElement('pre');
-        const changes = Object.entries(item.changes || {}).map(([key, value]) =>
-          (key.startsWith('collection[') ? 'Collection' :
-            ({editionTitle: 'Edition', summary: 'Summary'}[key.replace('.value', '')] || key)) + ': ' + value);
-        preview.textContent = [...changes, item.poster, item.background, item.warning].filter(Boolean).join('\n') || 'No proposed changes';
-        card.append(label, preview);
-        byId('backfill').append(card);
-      }
-      message(data.items.length ? 'Preview ready.' : 'No Plex movies on this page.');
+      byId('apply-all').hidden = false;
+      message(data.items.length ? 'Preview ready.' :
+        nextPage !== null ? 'No games match this filter on this page. Select Next page to continue.' :
+        'No games to show on this page.');
     } catch (error) { message(error.message); }
-    finally { byId('scan').disabled = byId('next').disabled = byId('apply').disabled = byId('replace').disabled = false; }
+    finally { setBackfillBusy(false); }
   }
-  byId('replace').onchange = () => {
-    byId('backfill').replaceChildren();
-    nextPage = null;
-    byId('next').hidden = byId('apply').hidden = true;
-  };
+  byId('replace').onchange = byId('hide-pre-schedule').onchange = byId('rename-files').onchange = resetBackfill;
   byId('scan').onclick = () => scan(0);
   byId('next').onclick = () => scan(nextPage);
-  byId('apply').onclick = async () => {
-    const selected = [...byId('backfill').querySelectorAll('input:checked')];
-    const replace = byId('replace').checked;
-    if (!selected.length || !confirm((replace ? 'Replace existing metadata and artwork for ' : 'Apply updates to ') +
-        selected.length + ' selected Plex games?')) return;
-    byId('scan').disabled = byId('next').disabled = byId('apply').disabled = true;
-    byId('replace').disabled = true;
-    try {
-      for (const choice of selected) {
-        if (!csrf) break;
-        const preview = choice.closest('section').querySelector('pre');
-        try {
-          await request('/backfill/apply', {
-            id: choice.dataset.id, signature: choice.dataset.signature, replace_existing: replace
-          });
-          preview.textContent = 'Updated in Plex.';
-          choice.checked = false;
-          choice.disabled = true;
-        } catch (error) { preview.textContent = error.message; }
+  async function applyGames(items, options) {
+    let updated = 0;
+    let queued = 0;
+    const failures = [];
+    for (const item of items) {
+      if (!csrf) break;
+      byId('backfill-progress').textContent = 'Updating game ' + (updated + queued + failures.length + 1) + ' of ' + items.length + '…';
+      const row = [...byId('backfill').rows].find(row => row.dataset.id === item.id);
+      try {
+        const result = await request('/backfill/apply', {
+          id: item.id, signature: item.signature, replace_existing: options.replace_existing,
+          rename_files: options.rename_files
+        });
+        if (result.status === 'rename queued') queued++; else updated++;
+        if (row) row.remove();
+      } catch (error) {
+        if (row) row.cells[3].textContent = error.message;
+        failures.push((item.title || 'Plex item ' + item.id) + ' — ' + error.message);
       }
-    } finally { byId('scan').disabled = byId('next').disabled = byId('apply').disabled = byId('replace').disabled = false; }
+    }
+    const attempted = updated + queued + failures.length;
+    byId('backfill-table').hidden = !byId('backfill').rows.length;
+    byId('apply').hidden = !byId('backfill').querySelector('input');
+    byId('backfill-progress').textContent = 'Updated ' + updated + ' of ' + items.length + ' games.' +
+      (queued ? ' Queued ' + queued + ' renames.' : '') +
+      (failures.length ? ' ' + failures.length + ' failed. ' + failures.join(' | ') : '') +
+      (attempted < items.length ? ' Sign in again to continue.' : '');
+    if (queued && csrf) await refreshRenames();
+  }
+  function confirmUpdates(count, options) {
+    return confirm((options.replace_existing ? 'Replace existing metadata and artwork for ' : 'Apply updates to ') +
+      count + ' Plex games?' + (options.rename_files ? ' Approved file and folder renames will also be queued.' : ''));
+  }
+  byId('apply').onclick = async () => {
+    if (busy) return;
+    const selected = [...byId('backfill').querySelectorAll('input:checked')].map(choice => ({
+      ...choice.dataset, title: choice.closest('tr').cells[1].textContent
+    }));
+    const options = backfillOptions();
+    if (!selected.length || !confirmUpdates(selected.length, options)) return;
+    setBackfillBusy(true);
+    try { await applyGames(selected, options); }
+    catch (error) { message(error.message); }
+    finally { setBackfillBusy(false); }
+  };
+  byId('apply-all').onclick = async () => {
+    if (busy) return;
+    setBackfillBusy(true);
+    const options = backfillOptions();
+    const items = new Map();
+    try {
+      let start = 0;
+      do {
+        byId('backfill-progress').textContent = 'Previewing the full library… ' + items.size + ' games with changes found.';
+        const page = await request('/backfill/preview', {start, ...options});
+        if (!csrf) return;
+        for (const item of page.items) if (item.signature) items.set(item.id, item);
+        if (page.next !== null && page.next <= start) throw new Error('The library preview did not advance.');
+        start = page.next;
+      } while (start !== null);
+      byId('backfill-progress').textContent = items.size + ' games with proposed changes across the library.';
+      if (items.size && confirmUpdates(items.size, options)) {
+        await applyGames([...items.values()], options);
+      }
+    } catch (error) {
+      byId('backfill-progress').textContent = error.message;
+    } finally { setBackfillBusy(false); }
+  };
+  const artworkForm = byId('artwork-form');
+  function artworkImage(kind, style) {
+    const image = document.createElement('img');
+    image.src = '/artwork/preview/' + kind + '/' + style;
+    image.alt = 'Style ' + style + ' preview unavailable';
+    image.loading = 'lazy';
+    return image;
+  }
+  function selectStyle(kind) {
+    const style = artworkForm.elements[kind].valueAsNumber;
+    for (const button of byId(kind + '-styles').children) {
+      button.setAttribute('aria-pressed', String(Number(button.dataset.style) === style));
+    }
+  }
+  for (const kind of ['poster', 'background']) {
+    artworkForm.elements[kind].oninput = () => selectStyle(kind);
+    byId('preview-' + kind).onclick = () => {
+      const input = artworkForm.elements[kind];
+      if (!input.reportValidity()) return;
+      const image = artworkImage(kind, input.valueAsNumber);
+      image.loading = 'eager';
+      image.alt = 'Chiefs at Falcons ' + kind + ', style ' + input.valueAsNumber;
+      image.onerror = () => byId(kind + '-sample').replaceChildren('Preview unavailable for this style.');
+      byId(kind + '-sample').replaceChildren(image);
+    };
+  }
+  byId('artwork-settings').ontoggle = async event => {
+    if (!event.target.open || !csrf || artworkLoaded) return;
+    artworkLoaded = true;
+    const status = byId('artwork-status');
+    status.textContent = 'Loading styles…';
+    try {
+      const styles = await request('/artwork/styles');
+      if (!csrf) return;
+      if (!styles.available) {
+        status.textContent = 'Configure Game Thumbs to preview and save artwork styles.';
+        return;
+      }
+      artworkForm.hidden = false;
+      for (const kind of ['poster', 'background']) {
+        artworkForm.elements[kind].value = styles[kind];
+        const grid = byId(kind + '-styles');
+        grid.replaceChildren();
+        for (const style of [1, 2, 3, 4, 5, 6, 98, 99]) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.dataset.style = style;
+          button.setAttribute('aria-label', kind + ' style ' + style);
+          button.append(artworkImage(kind, style), 'Style ' + style);
+          button.onclick = () => {
+            artworkForm.elements[kind].value = style;
+            selectStyle(kind);
+          };
+          grid.append(button);
+        }
+        selectStyle(kind);
+      }
+      status.textContent = '';
+    } catch (error) {
+      artworkLoaded = false;
+      status.textContent = error.message;
+    }
+  };
+  artworkForm.onsubmit = async event => {
+    event.preventDefault();
+    if (busy) {
+      byId('artwork-status').textContent = 'Wait for the current library operation to finish.';
+      return;
+    }
+    try {
+      await request('/artwork/styles', {
+        poster: artworkForm.elements.poster.valueAsNumber,
+        background: artworkForm.elements.background.valueAsNumber
+      });
+      resetBackfill();
+      byId('artwork-status').textContent = 'Styles saved. Preview backfill again to use the new styles.';
+    } catch (error) { byId('artwork-status').textContent = error.message; }
   };
 </script>
 </html>

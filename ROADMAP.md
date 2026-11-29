@@ -23,7 +23,7 @@ Checked items are implemented. Unchecked items are planned and are not included 
 - [x] Logo in the dashboard and favicon derived from the transparent icon.
 - [x] Phone layout that shows jobs as labeled cards.
 - [ ] Copy/verification byte progress and clear per-stage status.
-- [ ] Job previews, errors, retry buttons, filtering and history.
+- [x] Job previews, errors, retry buttons, move status filter and history.
 - [ ] Persistent settings, master notification switch, success/error selection, errors-only mode.
 - [ ] Independent retry of artwork, Plex, and notification steps without moving videos again.
 - [ ] Less routine health-check logging and more detailed failure-stage reporting.
@@ -31,8 +31,8 @@ Checked items are implemented. Unchecked items are planned and are not included 
 
 ## NFL artwork
 
-- [ ] Game Thumbs: configurable base URL; `/nfl/{away}/{home}/cover?style=99` with short names such as Jets/Chiefs.
-- [ ] Save verified image content as `poster.jpg` beside the video.
+- [x] Game Thumbs artwork with a configurable base URL, separate poster and background styles, and dashboard previews.
+- [x] Save verified JPEG or PNG artwork beside newly organized NFL games.
 - [ ] TheSportsDB game-specific landscape artwork, then home-team background fallback, as `background.jpg`.
 - [ ] Preserve existing custom artwork by default; separate image failures from video-move success.
 - [ ] Verify actual provider coverage and connectivity during implementation.
@@ -40,11 +40,11 @@ Checked items are implemented. Unchecked items are planned and are not included 
 ## NFL-only Plex integration
 
 - [x] Scan the game folder after the move, wait before applying metadata, and match the exact mapped Plex path.
-- [ ] Title and sort title equal filename without extension, retaining hyphens.
-- [ ] Edition equals title with the season-year prefix removed (including postseason labels).
-- [ ] Content rating `E`; studio `NFL`.
-- [ ] Source a game recap summary with source attribution recorded.
-- [ ] Collections: away team's short name, plus home team's actual starting QB's full name for that game.
+- [x] Title and sort title equal filename without extension, retaining hyphens.
+- [x] Edition equals title with the season-year prefix removed (including postseason labels).
+- [x] Content rating `E`; studio `NFL`.
+- [x] Spoiler-free summary with source attribution.
+- [x] Collections for the Chiefs’ opponent and Kansas City’s actual starting quarterback when verified.
 - [ ] Preserve pre-existing collections; lock edited metadata fields where supported.
 - [ ] Apply poster/background through Plex; retry failed metadata tasks independently.
 - [ ] Stack settings for Plex URL, private token, library ID, and organizer-to-Plex path mapping.
@@ -52,8 +52,10 @@ Checked items are implemented. Unchecked items are planned and are not included 
 
 ## Existing and historical media
 
-- [ ] Read-only backfill preview, then explicit apply in resumable batches without moving existing files.
-- [ ] Preserve manual metadata/artwork unless replacement is explicitly selected.
+- [x] Read-only backfill preview and explicit apply, with separate pending and completed views.
+- [x] Preserve manual metadata/artwork unless replacement is explicitly selected.
+- [x] Opt-in backfill renames with protected destination checks and a Plex scan before updating metadata.
+- [x] Check for missing games in the Plex library against a selected nflverse season.
 - [ ] Establish historical sources for games before 1999; do not assume modern playoff formats.
 - [ ] Historical franchise names and actual home starting QB; flag missing/ambiguous records instead of guessing.
 - [ ] Test representative games across decades before processing the full collection.

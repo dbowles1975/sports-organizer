@@ -7,13 +7,157 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from xml.etree import ElementTree as ET
 
-from nfl_metadata import Plex, SeasonGameDetails, background_for, chiefs_game_details, poster_for
-from organizer import Config, Organizer, handler_for, nfl_preview
+from nfl_metadata import Plex, SeasonGameDetails, background_for, chiefs_game_details, chiefs_preseason_details, poster_for
+from organizer import Config, Organizer, handler_for, nfl_preview, organized_nfl_key, wikipedia_backfill_game
 from dashboard_auth import DashboardAuth, password_digest
 from test_organizer import game
 
 
 class MetadataTests(unittest.TestCase):
+    def test_backfill_rename_recovers_between_file_and_folder_and_waits_for_plex(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            old_title = "2019 - Superbowl 54 - 49ers at Chiefs"
+            new_title = "2019 - Super Bowl 54 - 49ers at Chiefs"
+            source = root / old_title / (old_title + ".mkv")
+            source.parent.mkdir()
+            source.write_bytes(b"game")
+            (source.parent / "Highlights-trailer.mp4").write_bytes(b"extra")
+            config = Config(root / "data", {"nfl": (root, root)}, "x" * 24, dry_run=False)
+            old_path = f"/nfl/CHIEFS/{old_title}/{old_title}.mkv"
+            new_path = f"/nfl/CHIEFS/{new_title}/{new_title}.mkv"
+            target = root / new_title / (new_title + ".mkv")
+            with closing(Organizer(config)) as service:
+                service.plex = Plex("http://plex:32400", "secret", "23")
+                video = ET.fromstring('<Video ratingKey="5" librarySectionID="23"><Media>'
+                                      f'<Part file="{old_path}"/></Media></Video>')
+                service.plex.game_details = Mock(return_value=video)
+                service.plex.videos_page = Mock(return_value=([video], 1))
+                service.schedule_rows = Mock(return_value=[
+                    game(day="2020-02-02", season="2019", kind="SB", away="SF", home="KC",),
+                ])
+                target.parent.mkdir()
+                with self.assertRaisesRegex(ValueError, "folder already exists"):
+                    service.backfill_rename_plan(old_path, new_title)
+                target.parent.rmdir()
+                with patch("organizer.chiefs_game_details", return_value={}):
+                    item = service.backfill_preview(0, rename_files=True)["items"][0]
+                    self.assertEqual(item["rename_to"], new_path)
+                    self.assertEqual(service.backfill_apply("5", item["signature"], rename_files=True)["status"],
+                                     "rename queued")
+                self.assertTrue(source.is_file())
+                source.rename(source.with_name(target.name))
+            with closing(Organizer(config)) as service:
+                service.plex = Plex("http://plex:32400", "secret", "23")
+                service.plex.scan_folder = Mock()
+                service.plex.find_video = Mock(return_value=video)
+                service.plex.game_details = Mock(return_value=video)
+                service.plex.apply_game_changes = Mock()
+                service.schedule_rows = Mock(return_value=[
+                    game(day="2020-02-02", season="2019", kind="SB", away="SF", home="KC"),
+                ])
+                service.process_backfill_rename()
+                self.assertEqual(target.read_bytes(), b"game")
+                self.assertEqual((target.parent / "Highlights-trailer.mp4").read_bytes(), b"extra")
+                self.assertFalse(source.parent.exists())
+                service.plex.scan_folder.assert_called_once_with("/nfl/CHIEFS")
+                service.process_backfill_rename()
+                service.plex.find_video.assert_not_called()
+                service.db.execute("UPDATE backfill_renames SET next_check=0")
+                part = video.find("Media/Part")
+                part.set("file", new_path)
+                with patch("organizer.chiefs_game_details", return_value={}):
+                    service.process_backfill_rename()
+                service.plex.find_video.assert_called_once_with(new_path)
+                service.plex.apply_game_changes.assert_called_once()
+                self.assertEqual(service.backfill_completed(0)["items"][0]["path"], new_path)
+
+    def test_artwork_styles_persist_and_preview_uses_custom_style(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = Config(root / "data", {"nfl": (root, root)}, "x" * 24,
+                            game_thumbs_url="http://game-thumbs")
+            with closing(Organizer(config)) as service:
+                self.assertEqual(service.artwork_styles(), {"poster": 99, "background": 6})
+                service.save_artwork_styles(5, 103)
+                with self.assertRaises(ValueError):
+                    service.save_artwork_styles(5, True)
+            with closing(Organizer(config)) as service:
+                self.assertEqual(service.artwork_styles(), {"poster": 5, "background": 103})
+                png = b"\x89PNG\r\n\x1a\nIEND\xaeB\x60\x82"
+                with patch("nfl_metadata.urllib.request.urlopen", return_value=io.BytesIO(png)) as request:
+                    self.assertEqual(service.artwork_preview("background", 103), (png, ".png"))
+                self.assertEqual(request.call_args.args[0].full_url,
+                                 "http://game-thumbs/nfl/Chiefs/Falcons/thumb?aspect=16-9&style=103")
+
+    def test_missing_games_checks_paths_across_pages_and_filters_by_team(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with closing(Organizer(Config(root / "data", {"nfl": (root, root)}, "x" * 24))) as service:
+                service.schedule_rows = Mock(return_value=[
+                    game(day="2020-02-02", season="2019", kind="SB", away="SF", home="KC"),
+                    game(day="2019-09-19", season="2019", week="2", away="DEN", home="KC"),
+                    game(day="2019-09-19", season="2019", week="2", away="NYJ", home="BUF"),
+                ])
+                service.plex = Mock()
+                owned = ET.fromstring('<Video><Media><Part file="/nfl/2019 - Superbowl 54 - 49ers at Chiefs/game.mkv"/></Media></Video>')
+                unknown = ET.fromstring('<Video><Media><Part file="/nfl/2019/Unknown.mkv"/></Media></Video>')
+                service.plex.videos_page.side_effect = [([owned], 2), ([unknown], 2)]
+                self.assertEqual(service.missing_games(2019, "Chiefs"), {
+                    "items": [{"title": "2019 - Week 02 - Broncos at Chiefs", "date": "2019-09-19"}],
+                    "matched": 1, "unmatched": 1,
+                })
+                service.plex.apply_game_changes.assert_not_called()
+
+    def test_wikipedia_backfill_matches_preseason_and_historical_championship(self):
+        parser = SeasonGameDetails()
+        parser.feed("""<h2>Preseason</h2><h3>Game summaries</h3><h4>Week 3: at Chicago Bears</h4>
+            <ul><li>Date: August 25</li><li>Referee: Clete Blakeman</li><li>Winner: Bears</li></ul>
+            <h2>Regular season</h2><h4>Week 3: at Chicago Bears</h4><ul><li>Date: September 25</li></ul>""")
+        with patch("nfl_metadata.chiefs_season_details", return_value=parser.sections):
+            self.assertEqual(chiefs_preseason_details(2018, 3, "Bears", False), {})
+            item = wikipedia_backfill_game(["2018 - Preseason - Week 03 - Chiefs at Bears"])
+            self.assertEqual(item[1], "2018-08-25")
+            self.assertEqual(item[3]["referee"][1], "Clete Blakeman")
+            self.assertNotIn("winner", item[3])
+        with patch("organizer.afl_1962_details", return_value={"date": ("Date", "December 23, 1962")}):
+            item = wikipedia_backfill_game(["1962 - AFL Championship - Texans Chiefs at Oilers"])
+        self.assertEqual(item[:3], ("1962 - AFL Championship - Dallas Texans at Houston Oilers",
+                                    "1962-12-23", "Jeppesen Stadium, Houston, Texas"))
+        self.assertIsNone(item[-1])
+    def test_backfill_recognizes_historical_washington_short_name(self):
+        self.assertEqual(organized_nfl_key("2017 - Week 04 - Redskins at Chiefs"),
+                         ("2017", "week 4", "WAS", "KC"))
+
+    def test_backfill_accepts_game_after_playoff_round(self):
+        self.assertEqual(organized_nfl_key("2017 - AFC Wildcard Game -Titans at Chiefs"),
+                         organized_nfl_key("2017 - AFC Wildcard - Titans at Chiefs"))
+        self.assertEqual(organized_nfl_key("2017 - AFC Wildcard Game -Titans at Chiefs"),
+                         ("2017", "afc wildcard", "TEN", "KC"))
+
+    def test_backfill_can_hide_old_games_without_hiding_current_warnings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with closing(Organizer(Config(root / "data", {"nfl": (root, root)}, "x" * 24))) as service:
+                service.plex = Mock()
+                movies = [
+                    ET.fromstring(f'<Video ratingKey="{index}" title="{title}"><Media>'
+                                  f'<Part file="/nfl/{title}.mkv"/></Media></Video>')
+                    for index, title in enumerate(("1962 - AFL Championship - Texans at Oilers",
+                                                  "1999 - Unknown matchup",
+                                                  "2018 - Preseason - Week 03 - Chiefs at Bears"), start=1)
+                ]
+                service.schedule_rows = Mock(return_value=[game(season="1999")])
+                service.plex.videos_page.return_value = (movies, 4)
+                service.plex.game_details.side_effect = lambda key: movies[int(key) - 1]
+                with patch("organizer.chiefs_preseason_details", return_value={}):
+                    self.assertEqual(len(service.backfill_preview(0)["items"]), 3)
+                    filtered = service.backfill_preview(0, hide_pre_schedule=True)
+                self.assertEqual([item["title"] for item in filtered["items"]],
+                                 ["1999 - Unknown matchup", "2018 - Preseason - Week 03 - Chiefs at Bears"])
+                self.assertIn("Wikipedia did not provide one verified match", filtered["items"][1]["warning"])
+                self.assertEqual(filtered["next"], 3)
+
     def test_backfill_can_replace_artwork_for_non_chiefs_game(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -162,7 +306,12 @@ class MetadataTests(unittest.TestCase):
                     service.plex.apply_game_changes.assert_not_called()
                     del video.attrib["editionTitle"]
                     self.assertEqual(service.backfill_apply("20", item["signature"])["status"], "updated")
+                    self.assertEqual(service.backfill_preview(0)["items"], [])
+                    self.assertEqual(service.backfill_completed(0)["items"][0]["id"], "20")
+                    self.assertEqual(service.backfill_apply("20", item["signature"])["status"], "already completed")
                     service.plex.apply_game_changes.assert_called_once()
+            with closing(Organizer(config)) as reopened:
+                self.assertEqual(reopened.backfill_completed(0)["items"][0]["path"], original_path)
 
     def test_wikipedia_details_match_date_and_ignore_scores(self):
         parser = SeasonGameDetails()
@@ -258,7 +407,7 @@ class MetadataTests(unittest.TestCase):
                 service.retry_metadata(job_id)
                 with patch("organizer.poster_for") as poster:
                     service.run_once()
-                    poster.assert_called_once_with(destination.parent, "http://game-thumbs", "Jets", "Chiefs")
+                    poster.assert_called_once_with(destination.parent, "http://game-thumbs", "Jets", "Chiefs", style=99)
                 self.assertEqual(service.get_job(job_id)["metadata"], "completed")
                 self.assertEqual(destination.read_bytes(), b"video")
 
