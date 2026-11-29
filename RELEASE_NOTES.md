@@ -1,4 +1,11 @@
-# Sports Organizer 1.6.1
+# Sports Organizer 1.6.2
+
+- Matches Chiefs preseason games from Wikipedia's schedule table when detailed game summaries are unavailable.
+- Enables Game Thumbs artwork for matched historical games using current franchise logos.
+- Preserves existing Super Bowl Editions when applying metadata.
+- Adds Redo for completed backfills and keeps backfill tables compact with a separate View changes panel.
+
+## Sports Organizer 1.6.1
 
 - Matches historical Chiefs regular-season games using verified Wikipedia game details when the primary schedule has no coverage.
 - Keeps the historical opponent name and uses spoiler-free details for Plex summaries.

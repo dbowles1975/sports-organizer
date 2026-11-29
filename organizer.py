@@ -32,7 +32,7 @@ from nfl_metadata import (
 )
 
 LOG = logging.getLogger("organizer")
-VERSION = "1.6.1"
+VERSION = "1.6.2"
 VIDEOS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".webm"}
 SCHEDULE_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
 
@@ -419,11 +419,12 @@ def wikipedia_backfill_game(names):
         if not details:
             raise ValueError("Wikipedia did not provide verified details for the 1962 AFL Championship")
         return ("1962 - AFL Championship - Dallas Texans at Houston Oilers", "1962-12-23",
-                "Jeppesen Stadium, Houston, Texas", details, ["Oilers"], None)
+                "Jeppesen Stadium, Houston, Texas", details, ["Oilers"], ["Chiefs", "Titans"])
     matches = set()
     for name in names:
-        match = re.fullmatch(r"(?:nfl )?([0-9]{4}) pre ?season week ([0-9]{1,2}) (.+) at (.+)",
-                             normalized(name.replace("@", " at ")))
+        words = normalized(re.sub(r"[‐‑‒–—−]", " ", name).replace("@", " at "))
+        words = re.sub(r"^(\d{4}) week (\d{1,2}) pre ?season ", r"\1 preseason week \2 ", words)
+        match = re.fullmatch(r"(?:nfl )?([0-9]{4}) pre ?season (?:week )?([0-9]{1,2}) (.+) at (.+)", words)
         if match:
             season, week, away, home = match.groups()
             matches.add((int(season), int(week), team(away), team(home)))
@@ -435,7 +436,10 @@ def wikipedia_backfill_game(names):
     if "KC" not in (away, home):
         raise ValueError("Wikipedia preseason matching is available for Chiefs games")
     opponent = SHORT[home if away == "KC" else away]
-    details = chiefs_preseason_details(season, week, opponent, away == "KC")
+    try:
+        details = chiefs_preseason_details(season, week, opponent, away == "KC")
+    except OSError:
+        raise ValueError("Could not reach Wikipedia to verify this Chiefs preseason game") from None
     if not details:
         raise ValueError("Wikipedia did not provide one verified match for this Chiefs preseason game")
     published = details["date"][1]
@@ -446,7 +450,7 @@ def wikipedia_backfill_game(names):
         raise ValueError("Wikipedia preseason date does not match the season")
     teams = [SHORT[away], SHORT[home]]
     title = f"{season} - Preseason - Week {week:02d} - {teams[0]} at {teams[1]}"
-    return title, game_date, None, details, [opponent], teams
+    return title, game_date, details.get("venue", ("", None))[1], details, [opponent], teams
 
 
 def wikipedia_historical_week(key):
@@ -477,7 +481,8 @@ def wikipedia_historical_week(key):
         return None
     nickname = team_name.split()[-1]
     matchup = f"Chiefs at {nickname}" if away == "KC" else f"{nickname} at Chiefs"
-    return f"{season} - Week {week:02d} - {matchup}", game_date.isoformat(), None, fields, [nickname], None
+    return (f"{season} - Week {week:02d} - {matchup}", game_date.isoformat(), None, fields, [nickname],
+            [SHORT[away], SHORT[home]])
 
 
 class Organizer:
@@ -1058,11 +1063,11 @@ class Organizer:
                 artwork = {"images": images, "teams": teams, "styles": self.artwork_styles()}
         return str(path), changes, artwork, warning, title
 
-    def backfill_signature(self, key, path, changes, artwork, details, replace_existing, rename=None):
+    def backfill_signature(self, key, path, changes, artwork, details, replace_existing, rename=None, redo=False):
         current = [details.get(field) for field in ("thumb", "art")]
         current.extend(details.get(field.removesuffix(".value")) for field in sorted(changes) if field.endswith(".value"))
         current.extend((node.get("name"), node.get("locked")) for node in details.findall("Field"))
-        message = json.dumps([key, path, changes, artwork, current, replace_existing, rename], sort_keys=True).encode()
+        message = json.dumps([key, path, changes, artwork, current, replace_existing, rename, redo], sort_keys=True).encode()
         return hmac.new(self.c.token.encode(), b"plex-backfill:" + message, "sha256").hexdigest()
 
     def backfill_library(self):
@@ -1115,7 +1120,8 @@ class Organizer:
                 (self.backfill_library(), key, path, path)).fetchone()
 
     def record_backfill_completion(self, key, path, title):
-        self.db.execute("INSERT OR IGNORE INTO backfill_history VALUES(?,?,?,?,?)",
+        self.db.execute("""INSERT INTO backfill_history VALUES(?,?,?,?,?)
+                        ON CONFLICT(library,item,path) DO UPDATE SET title=excluded.title, completed_at=excluded.completed_at""",
                         (self.backfill_library(), key, path, title, time.time()))
 
     def backfill_completed(self, start):
@@ -1133,11 +1139,12 @@ class Organizer:
         if len(paths) != 1:
             return False
         with self.lock:
-            return self.db.execute(
-                "SELECT 1 FROM backfill_history WHERE library=? AND item=? AND path=?",
-                (self.backfill_library(), key, paths.pop())).fetchone() is not None
+            row = self.db.execute(
+                "SELECT completed_at FROM backfill_history WHERE library=? AND item=? AND path=?",
+                (self.backfill_library(), key, paths.pop())).fetchone()
+        return row["completed_at"] if row else None
 
-    def backfill_preview(self, start, replace_existing=False, hide_pre_schedule=False, rename_files=False):
+    def backfill_preview(self, start, replace_existing=False, hide_pre_schedule=False, rename_files=False, redo_item=None):
         if not self.plex:
             raise ValueError("Configure Plex before scanning the NFL library")
         if type(start) is not int or start < 0:
@@ -1148,22 +1155,33 @@ class Organizer:
             raise ValueError("Invalid schedule filter")
         if type(rename_files) is not bool:
             raise ValueError("Invalid rename setting")
-        videos, total = self.plex.videos_page(start, size=10)
+        redo = redo_item is not None
+        if redo:
+            details = self.plex.game_details(redo_item)
+            if details.get("librarySectionID") != self.plex.section.rsplit("/", 1)[-1]:
+                raise ValueError("Plex item is outside the configured library")
+            completed_at = self.backfill_was_completed(redo_item, details)
+            if not completed_at:
+                raise ValueError("The completed item's video path changed. Preview it under pending backfill.")
+            videos, total = [details], 1
+        else:
+            videos, total = self.plex.videos_page(start, size=10)
         rows = self.schedule_rows()
         index = self.backfill_index(rows)
         items = []
         for video in videos:
-            key = video.get("ratingKey", "")
+            key = redo_item if redo else video.get("ratingKey", "")
             try:
-                details = self.plex.game_details(key)
+                details = video if redo else self.plex.game_details(key)
                 existing_rename = self.rename_record(key, details)
                 if existing_rename:
                     items.append({"title": video.get("title"), "warning": existing_rename["error"] or
                                   "Rename queued or waiting for Plex"})
                     continue
-                if self.backfill_was_completed(key, details):
+                if not redo and self.backfill_was_completed(key, details):
                     continue
-                path, changes, artwork, warning, title = self.backfill_plan(details, rows, index, replace_existing, hide_pre_schedule)
+                path, changes, artwork, warning, title = self.backfill_plan(
+                    details, rows, index, replace_existing, hide_pre_schedule and not redo)
                 rename = self.backfill_rename_plan(path, title) if rename_files else None
                 poster_action = "Replace" if details.get("thumb") else "Add"
                 background_action = "Replace" if details.get("art") else "Add"
@@ -1175,7 +1193,8 @@ class Organizer:
                               if artwork and "background" in artwork["images"] else None,
                               "warning": warning,
                               "rename_to": rename["destination"] if rename else None,
-                              "signature": self.backfill_signature(key, path, changes, artwork, details, replace_existing, rename)
+                              "signature": self.backfill_signature(key, path, changes, artwork, details, replace_existing,
+                                                                   rename, completed_at if redo else False)
                               if changes or artwork or rename else None})
             except (ValueError, OSError) as exc:
                 if hide_pre_schedule and isinstance(exc, GamePredatesSchedule):
@@ -1184,24 +1203,29 @@ class Organizer:
         following = start + len(videos)
         return {"items": items, "next": following if videos and following < total else None}
 
-    def backfill_apply(self, key, signature, replace_existing=False, rename_files=False):
+    def backfill_apply(self, key, signature, replace_existing=False, rename_files=False, redo=False):
         if self.c.dry_run or not self.plex:
             raise ValueError("Applying changes requires DRY_RUN=false and configured Plex")
-        if type(replace_existing) is not bool or type(rename_files) is not bool:
+        if any(type(value) is not bool for value in (replace_existing, rename_files, redo)):
             raise ValueError("Invalid backfill setting")
         with self.backfill_lock:
             details = self.plex.game_details(key)
             section = details.get("librarySectionID")
             if section != self.plex.section.rsplit("/", 1)[-1]:
                 raise ValueError("Plex item is outside the configured library")
-            if self.backfill_was_completed(key, details):
+            completed = self.backfill_was_completed(key, details)
+            if redo and not completed:
+                raise ValueError("The completed item's video path changed. Preview it under pending backfill.")
+            if completed and not redo:
                 return {"id": key, "status": "already completed"}
             if self.rename_record(key, details):
                 return {"id": key, "status": "rename queued"}
             rows = self.schedule_rows()
             path, changes, artwork, _, title = self.backfill_plan(details, rows, self.backfill_index(rows), replace_existing)
             rename = self.backfill_rename_plan(path, title) if rename_files else None
-            if not hmac.compare_digest(signature, self.backfill_signature(key, path, changes, artwork, details, replace_existing, rename)):
+            expected = self.backfill_signature(key, path, changes, artwork, details, replace_existing,
+                                               rename, completed if redo else False)
+            if not hmac.compare_digest(signature, expected):
                 raise ValueError("Plex details changed. Preview this item again before applying.")
             if rename:
                 with self.lock:
@@ -1276,6 +1300,8 @@ class Organizer:
                 self.apply_backfill_metadata(key, changes, artwork)
                 with self.lock:
                     self.record_backfill_completion(key, path, title)
+                    self.db.execute("DELETE FROM backfill_history WHERE library=? AND item=? AND path=?",
+                                    (*identity, record["source"]))
                     self.db.execute("DELETE FROM backfill_renames WHERE library=? AND item=?", identity)
                     self.db.commit()
             except (OSError, ValueError, ET.ParseError) as exc:
@@ -1517,11 +1543,13 @@ def handler_for(service):
                         self.respond(200, service.backfill_preview(body.get("start", 0),
                                                                  body.get("replace_existing", False),
                                                                  body.get("hide_pre_schedule", False),
-                                                                 body.get("rename_files", False)))
+                                                                 body.get("rename_files", False),
+                                                                 body.get("redo_item")))
                         return
                     if path == "/backfill/apply":
                         self.respond(200, service.backfill_apply(body["id"], body["signature"],
-                                                               body.get("replace_existing", False), body.get("rename_files", False)))
+                                                               body.get("replace_existing", False), body.get("rename_files", False),
+                                                               body.get("redo", False)))
                         return
                     if path == "/backfill/completed":
                         self.respond(200, service.backfill_completed(body.get("start", 0)))

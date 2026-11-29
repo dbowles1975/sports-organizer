@@ -23,23 +23,44 @@ class SeasonGameDetails(HTMLParser):
         self.heading = None
         self.item = None
         self.active = None
+        self.preseason = False
+        self.table_depth = 0
+        self.columns = []
+        self.row = None
+        self.cell = None
 
     def handle_starttag(self, tag, attrs):
         if tag in {"h2", "h3", "h4", "h5", "h6"}:
             self.heading = []
         elif tag == "li" and self.active is not None:
             self.item = []
+        if tag == "table" and self.preseason:
+            self.table_depth += 1
+            if self.table_depth == 1:
+                self.columns = []
+        elif self.table_depth == 1:
+            if tag == "tr":
+                self.row = []
+            elif tag in {"td", "th"} and self.row is not None:
+                self.cell = []
 
     def handle_data(self, data):
         if self.heading is not None:
             self.heading.append(data)
         if self.item is not None:
             self.item.append(data)
+        if self.cell is not None and self.table_depth == 1:
+            self.cell.append(data)
 
     def handle_endtag(self, tag):
         if tag in {"h2", "h3", "h4", "h5", "h6"} and self.heading is not None:
             self.active = {}
-            self.sections.append((" ".join("".join(self.heading).split()), self.active))
+            heading = " ".join("".join(self.heading).split())
+            self.sections.append((heading, self.active))
+            if re.match(r"^Pre[ -]?season\b", heading, re.I):
+                self.preseason = True
+            elif tag == "h2":
+                self.preseason = False
             self.heading = None
             self.item = None
         elif tag == "li" and self.item is not None:
@@ -48,6 +69,34 @@ class SeasonGameDetails(HTMLParser):
                 label, value = match.groups()
                 self.active[label.lower()] = (label, value)
             self.item = None
+        if tag in {"td", "th"} and self.table_depth == 1 and self.cell is not None:
+            self.row.append(" ".join("".join(self.cell).split()))
+            self.cell = None
+        elif tag == "tr" and self.table_depth == 1 and self.row is not None:
+            self.preseason_schedule_row(self.row)
+            self.row = None
+        elif tag == "table" and self.table_depth:
+            self.table_depth -= 1
+
+    def preseason_schedule_row(self, row):
+        labels = [cell.casefold() for cell in row]
+        if {"week", "date", "opponent"} <= set(labels):
+            self.columns = labels
+            return
+        if not self.columns or len(row) != len(self.columns):
+            return
+        data = dict(zip(self.columns, row))
+        if not re.fullmatch(r"[0-9]{1,2}", data["week"]) or not data["date"] or not data["opponent"]:
+            return
+        opponent = data["opponent"]
+        if not re.match(r"^(?:at|vs\.?)\s", opponent, re.I):
+            opponent = "vs. " + opponent
+        fields = {"date": ("Date", data["date"])}
+        for key, label, output in (("venue", "Venue", "venue"), ("attendance", "Game attendance", "game attendance"),
+                                   ("time", "Game time", "game time")):
+            if data.get(key):
+                fields[output] = label, data[key]
+        self.sections.append((f"Preseason schedule: Week {int(data['week'])}: {opponent}", fields))
 
 
 @lru_cache(maxsize=8)
@@ -71,18 +120,26 @@ def wikipedia_game_sections(page):
 def chiefs_preseason_details(season, week, opponent, chiefs_away):
     preseason = False
     matches = []
+    schedule = []
+    direction = r"at" if chiefs_away else r"vs\.?"
+    pattern = rf"^Week\s+0?{week}:\s+{direction}\s+.*\b{re.escape(opponent)}\b"
     for heading, fields in chiefs_season_details(season, date.today()):
-        if re.match(r"^Preseason\b", heading, re.I):
+        if heading.startswith("Preseason schedule: "):
+            if re.search(pattern, heading.removeprefix("Preseason schedule: "), re.I):
+                schedule.append(fields)
+            continue
+        if re.match(r"^Pre[ -]?season\b", heading, re.I):
             preseason = True
         elif re.match(r"^(?:Regular season|Postseason)\b", heading, re.I):
             preseason = False
         if not preseason:
             continue
-        direction = r"at" if chiefs_away else r"vs\.?"
-        if re.search(rf"^Week\s+0?{week}:\s+{direction}\s+.*\b{re.escape(opponent)}\b", heading, re.I):
+        if re.search(pattern, heading, re.I):
             if "date" in fields:
                 matches.append(fields)
-    return matches[0] if len(matches) == 1 else {}
+    if len(matches) == 1:
+        return {**schedule[0], **matches[0]} if len(schedule) == 1 and schedule[0]["date"] == matches[0]["date"] else matches[0]
+    return schedule[0] if not matches and len(schedule) == 1 else {}
 
 
 @lru_cache(maxsize=2)
@@ -98,7 +155,7 @@ def chiefs_game_details(season, game_date, opponent):
     month_day = f"{played:%B} {played.day}"
     matches = []
     for heading, fields in chiefs_season_details(season, date.today()):
-        if not re.search(rf"\b{re.escape(opponent)}\b", heading, re.I):
+        if heading.startswith("Preseason schedule: ") or not re.search(rf"\b{re.escape(opponent)}\b", heading, re.I):
             continue
         published = fields.get("date", ("", ""))[1]
         if published.casefold() not in {month_day.casefold(), f"{month_day}, {played.year}".casefold()}:
@@ -254,7 +311,11 @@ class Plex:
         values = {"title": title, "titleSort": title, "originallyAvailableAt": game_date,
                   "contentRating": "E", "studio": "NFL"}
         edition = re.sub(r"^[0-9]{4} - ", "", title)
-        if edition != title:
+        existing_super_bowl_edition = (
+            bool((details.get("editionTitle") or "").strip())
+            and re.match(r"^Super Bowl [0-9]+(?:\s|$)", edition, re.I)
+        )
+        if edition != title and not existing_super_bowl_edition:
             values["editionTitle"] = edition
         if summary:
             values["summary"] = summary

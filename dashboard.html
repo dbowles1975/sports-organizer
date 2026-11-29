@@ -28,6 +28,19 @@
   .backfill-table th + th, .backfill-table td + td { border-left: 1px solid #72839d; }
   .backfill-table td { white-space: pre-line; }
   .backfill-table td:first-child { min-width: 3.5rem; }
+  .compact-table { table-layout: fixed; min-width: 33rem; }
+  .compact-table th:nth-child(n), .compact-table td:nth-child(n) { min-width: 0; }
+  .compact-table td { vertical-align: middle; height: 3.5rem; box-sizing: border-box; }
+  .cell-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .preview-table th:nth-child(1) { width: 4rem; }
+  .preview-table th:nth-child(3) { width: 9rem; }
+  .preview-table th:nth-child(4) { width: 12rem; }
+  .completed-table th:nth-child(1) { width: 30%; }
+  .completed-table th:nth-child(3) { width: 10rem; }
+  .completed-table th:nth-child(4) { width: 5rem; }
+  dialog { width: min(42rem, calc(100% - 3rem)); max-height: 80vh; border: 1px solid #72839d;
+    border-radius: .65rem; background: #1a263b; color: #eef4ff; }
+  dialog::backdrop { background: #101827bb; }
   .table { overflow-x: auto; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   button { min-height: 44px; }
@@ -56,6 +69,8 @@
     td::before { content: attr(data-label); font-weight: 600; }
     td:empty { display: none; }
     .backfill-table td + td { border-left: 0; }
+    .compact-table { min-width: 0; }
+    .compact-table td { height: auto; }
   }
 </style>
 <header><div class="brand"><img src="/logo.png" alt=""><h1>Sports Organizer</h1></div><button id="signout" hidden>Sign out</button></header>
@@ -102,12 +117,13 @@
     <label><span><input id="hide-pre-schedule" type="checkbox"> Hide games older than the available schedule</span></label>
     <label><span><input id="rename-files" type="checkbox"> Rename files and folders to the standard game title</span></label>
     <button id="scan">Preview library</button>
+    <button id="cancel-redo" hidden>Back to pending games</button>
     <button id="next" hidden>Next page</button>
     <button id="apply" hidden>Apply selected</button>
     <button id="apply-all" hidden>Update all</button>
     <button id="refresh-renames">Refresh rename status</button>
     <div class="table" id="backfill-table" hidden>
-      <table class="backfill-table">
+      <table class="backfill-table compact-table preview-table">
         <thead><tr><th>Select</th><th>Game</th><th>Proposed changes</th><th>Status</th></tr></thead>
         <tbody id="backfill"></tbody>
       </table>
@@ -118,8 +134,8 @@
     <div id="completed-panel" hidden>
       <p id="completed-status" role="status"></p>
       <div class="table" id="completed-table" hidden>
-        <table class="backfill-table">
-          <thead><tr><th>Game</th><th>Video file</th><th>Updated</th></tr></thead>
+        <table class="backfill-table compact-table completed-table">
+          <thead><tr><th>Game</th><th>Video file</th><th>Updated</th><th>Action</th></tr></thead>
           <tbody id="completed-items"></tbody>
         </table>
       </div>
@@ -161,11 +177,17 @@
     </details>
   </section>
 </main>
+<dialog id="change-details" aria-labelledby="change-title">
+  <h2 id="change-title">Proposed changes</h2>
+  <pre id="change-text"></pre>
+  <button id="close-changes">Close</button>
+</dialog>
 <script>
   const byId = id => document.getElementById(id);
   let csrf = '';
   let nextPage = null;
   let completedNext = null;
+  let redoItem = null;
   let busy = false;
   let artworkLoaded = false;
   let recentJobs = [];
@@ -262,6 +284,7 @@
     recentJobs = [];
     for (const id of ['jobs', 'result', 'health']) byId(id).replaceChildren();
     resetBackfill();
+    setRedoItem(null);
     byId('completed-items').replaceChildren();
     byId('missing-items').replaceChildren();
     byId('missing-status').textContent = '';
@@ -294,9 +317,18 @@
   }
   function setBackfillBusy(value) {
     busy = value;
-    for (const id of ['scan', 'next', 'apply', 'apply-all', 'replace', 'hide-pre-schedule', 'rename-files',
+    for (const id of ['scan', 'next', 'apply', 'apply-all', 'replace', 'hide-pre-schedule', 'rename-files', 'cancel-redo',
       'automated-tab', 'pending-tab', 'completed-tab', 'missing-tab', 'completed-next']) byId(id).disabled = value;
   }
+  function setRedoItem(item) {
+    redoItem = item;
+    byId('scan').textContent = item ? 'Preview redo' : 'Preview library';
+    byId('cancel-redo').hidden = !item;
+  }
+  byId('cancel-redo').onclick = () => {
+    setRedoItem(null);
+    resetBackfill();
+  };
   function showView(view) {
     for (const name of ['automated', 'pending', 'completed', 'missing']) {
       byId(name + '-panel').hidden = name !== view;
@@ -322,8 +354,20 @@
         ]) {
           const cell = row.insertCell();
           cell.dataset.label = label;
-          cell.textContent = value;
+          appendCellLine(cell, value);
         }
+        const action = row.insertCell();
+        action.dataset.label = 'Action';
+        const redo = document.createElement('button');
+        redo.textContent = 'Redo';
+        redo.setAttribute('aria-label', 'Redo ' + item.title);
+        redo.onclick = () => {
+          setRedoItem(item.id);
+          resetBackfill();
+          showView('pending');
+          scan(0);
+        };
+        action.append(redo);
       }
       completedNext = data.next;
       byId('completed-next').hidden = completedNext === null;
@@ -334,6 +378,10 @@
   }
   byId('automated-tab').onclick = () => showView('automated');
   byId('pending-tab').onclick = () => {
+    if (redoItem) {
+      setRedoItem(null);
+      resetBackfill();
+    }
     showView('pending');
     refreshRenames().catch(error => message(error.message));
   };
@@ -426,27 +474,47 @@
         }[key.replace('.value', '')] || key)) + ': ' + value);
       const rename = item.rename_to ? 'Rename from: ' + item.path + '\nRename to: ' + item.rename_to : '';
       const proposed = [...changes, item.poster, item.background, rename].filter(Boolean).join('\n');
-      for (const [label, value] of [
-        ['Game', title], ['Proposed changes', proposed || 'No proposed changes'], ['Status', item.warning || '']
-      ]) {
-        const cell = row.insertCell();
-        cell.dataset.label = label;
-        cell.textContent = value;
-      }
+      const game = row.insertCell();
+      game.dataset.label = 'Game';
+      appendCellLine(game, title);
+      const proposal = row.insertCell();
+      proposal.dataset.label = 'Proposed changes';
+      const status = row.insertCell();
+      status.dataset.label = 'Status';
+      appendCellLine(status, item.warning || (item.signature ? 'Ready' : ''));
+      if (proposed || item.warning) {
+        const view = document.createElement('button');
+        view.textContent = proposed ? 'View changes' : 'View warning';
+        view.setAttribute('aria-label', view.textContent + ' for ' + title);
+        view.onclick = () => {
+          byId('change-title').textContent = title;
+          byId('change-text').textContent = [proposed, item.warning, row.dataset.error].filter(Boolean).join('\n\n');
+          byId('change-details').showModal();
+        };
+        proposal.append(view);
+      } else appendCellLine(proposal, 'No changes');
     }
   }
+  function appendCellLine(cell, value) {
+    const text = document.createElement('span');
+    text.className = 'cell-line';
+    text.textContent = value;
+    text.title = value;
+    cell.append(text);
+  }
+  byId('close-changes').onclick = () => byId('change-details').close();
   async function scan(start) {
     if (busy) return;
     setBackfillBusy(true);
     try {
-      const data = await request('/backfill/preview', {start, ...backfillOptions()});
+      const data = await request('/backfill/preview', {start, ...backfillOptions(), redo_item: redoItem});
       await refreshRenames();
       if (!csrf) return;
       renderBackfill(data.items);
       nextPage = data.next;
       byId('next').hidden = nextPage === null;
       byId('apply').hidden = !data.items.some(item => item.signature);
-      byId('apply-all').hidden = false;
+      byId('apply-all').hidden = Boolean(redoItem);
       message(data.items.length ? 'Preview ready.' :
         nextPage !== null ? 'No games match this filter on this page. Select Next page to continue.' :
         'No games to show on this page.');
@@ -467,12 +535,16 @@
       try {
         const result = await request('/backfill/apply', {
           id: item.id, signature: item.signature, replace_existing: options.replace_existing,
-          rename_files: options.rename_files
+          rename_files: options.rename_files, redo: Boolean(options.redo)
         });
         if (result.status === 'rename queued') queued++; else updated++;
         if (row) row.remove();
       } catch (error) {
-        if (row) row.cells[3].textContent = error.message;
+        if (row) {
+          row.cells[3].replaceChildren();
+          appendCellLine(row.cells[3], error.message);
+          row.dataset.error = error.message;
+        }
         failures.push((item.title || 'Plex item ' + item.id) + ' — ' + error.message);
       }
     }
@@ -495,6 +567,7 @@
       ...choice.dataset, title: choice.closest('tr').cells[1].textContent
     }));
     const options = backfillOptions();
+    options.redo = Boolean(redoItem);
     if (!selected.length || !confirmUpdates(selected.length, options)) return;
     setBackfillBusy(true);
     try { await applyGames(selected, options); }

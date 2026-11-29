@@ -14,6 +14,30 @@ from test_organizer import game
 
 
 class MetadataTests(unittest.TestCase):
+    def test_chiefs_preseason_can_use_schedule_table_without_game_details(self):
+        parser = SeasonGameDetails()
+        parser.feed("""<h2>Preseason</h2><h3>Schedule</h3><table>
+            <tr><th>Week</th><th>Date</th><th>Opponent</th><th>Result</th><th>Venue</th></tr>
+            <tr><th>3</th><td>August 25</td><td>at <a>Chicago Bears</a></td><td>L 20–27</td>
+            <td>Soldier Field</td></tr></table><h2>Regular season</h2>""")
+        with patch("nfl_metadata.chiefs_season_details", return_value=parser.sections):
+            item = wikipedia_backfill_game(["2018 - Week 03 - Preseason - Chiefs at Bears"])
+            self.assertEqual(item[:3], ("2018 - Preseason - Week 03 - Chiefs at Bears",
+                                       "2018-08-25", "Soldier Field"))
+            self.assertNotIn("result", item[3])
+            self.assertEqual(chiefs_preseason_details(2018, 3, "Bears", False), {})
+
+    def test_super_bowl_keeps_existing_edition_during_replacement(self):
+        plex = Plex("http://plex:32400", "secret", "23")
+        title = "2019 - Super Bowl 54 - 49ers at Chiefs"
+        details = ET.fromstring('<Video editionTitle="International broadcast"/>')
+        changes, _ = plex.game_changes(details, title, "2020-02-02", replace_existing=True)
+        self.assertNotIn("editionTitle.value", changes)
+        self.assertEqual(changes["title.value"], title)
+        details.attrib.pop("editionTitle")
+        changes, _ = plex.game_changes(details, title, "2020-02-02", replace_existing=True)
+        self.assertEqual(changes["editionTitle.value"], "Super Bowl 54 - 49ers at Chiefs")
+
     def test_historical_oilers_name_keeps_era_identity(self):
         from organizer import wikipedia_historical_week
         fields = {"date": ("Date", "October 12"), "referee": ("Referee", "Bob McElwee")}
@@ -22,7 +46,7 @@ class MetadataTests(unittest.TestCase):
         with patch("organizer.chiefs_season_details", return_value=sections):
             result = wikipedia_historical_week(organized_nfl_key("1980 - Week 06 - Oilers at Chiefs"))
         self.assertEqual(result, ("1980 - Week 06 - Oilers at Chiefs", "1980-10-12",
-                                  None, fields, ["Oilers"], None))
+                                  None, fields, ["Oilers"], ["Titans", "Chiefs"]))
 
     def test_backfill_rename_recovers_between_file_and_folder_and_waits_for_plex(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -134,7 +158,7 @@ class MetadataTests(unittest.TestCase):
             item = wikipedia_backfill_game(["1962 - AFL Championship - Texans Chiefs at Oilers"])
         self.assertEqual(item[:3], ("1962 - AFL Championship - Dallas Texans at Houston Oilers",
                                     "1962-12-23", "Jeppesen Stadium, Houston, Texas"))
-        self.assertIsNone(item[-1])
+        self.assertEqual(item[-1], ["Chiefs", "Titans"])
     def test_backfill_recognizes_historical_washington_short_name(self):
         self.assertEqual(organized_nfl_key("2017 - Week 04 - Redskins at Chiefs"),
                          ("2017", "week 4", "WAS", "KC"))
@@ -320,6 +344,13 @@ class MetadataTests(unittest.TestCase):
                     self.assertEqual(service.backfill_completed(0)["items"][0]["id"], "20")
                     self.assertEqual(service.backfill_apply("20", item["signature"])["status"], "already completed")
                     service.plex.apply_game_changes.assert_called_once()
+                    redo = service.backfill_preview(0, redo_item="20")["items"][0]
+                    self.assertNotEqual(redo["signature"], item["signature"])
+                    self.assertEqual(service.backfill_apply("20", redo["signature"], redo=True)["status"], "updated")
+                    with self.assertRaisesRegex(ValueError, "Preview this item again"):
+                        service.backfill_apply("20", redo["signature"], redo=True)
+                    self.assertEqual(len(service.backfill_completed(0)["items"]), 1)
+                    self.assertEqual(service.plex.apply_game_changes.call_count, 2)
             with closing(Organizer(config)) as reopened:
                 self.assertEqual(reopened.backfill_completed(0)["items"][0]["path"], original_path)
 
