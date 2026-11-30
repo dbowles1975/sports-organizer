@@ -14,6 +14,40 @@ from test_organizer import game
 
 
 class MetadataTests(unittest.TestCase):
+    def test_completed_can_sort_by_game_date_and_replace_only_artwork(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = Config(root / "data", {"nfl": (root, root)}, "x" * 24, dry_run=False,
+                            game_thumbs_url="http://game-thumbs")
+            with closing(Organizer(config)) as service:
+                service.plex = Plex("http://plex:32400", "secret", "23")
+                title = "2021 - AFC Championship - Bengals at Chiefs"
+                path = f"/nfl/{title}.mkv"
+                earlier = "/nfl/2021 - Week 01 - Browns at Chiefs.mkv"
+                service.record_backfill_completion("5", path, title)
+                service.record_backfill_completion("6", earlier, "Browns at Chiefs")
+                service.db.commit()
+                service.schedule_rows = Mock(return_value=[
+                    game(day="2022-01-30", season="2021", kind="CON", away="CIN", home="KC"),
+                    game(day="2021-09-12", season="2021", week="1", away="CLE", home="KC"),
+                ])
+                self.assertEqual([item["id"] for item in service.backfill_completed(0, "game", "desc")["items"]],
+                                 ["5", "6"])
+                video = ET.fromstring(f'<Video ratingKey="5" librarySectionID="23" title="{title}" '
+                                      f'thumb="/poster/1" art="/art/1"><Media><Part file="{path}"/></Media></Video>')
+                service.plex.game_details = Mock(return_value=video)
+                service.plex.upload_poster = Mock()
+                service.plex.upload_background = Mock()
+                service.plex.apply_game_changes = Mock()
+                with patch("organizer.poster_for"), patch("organizer.background_for"):
+                    item = service.backfill_preview(0, replace_existing=True, redo_item="5", artwork_only=True)["items"][0]
+                    self.assertEqual(item["changes"], {})
+                    self.assertIn("Replace", item["poster"])
+                    service.backfill_apply("5", item["signature"], replace_existing=True, redo=True, artwork_only=True)
+                service.plex.upload_poster.assert_called_once()
+                service.plex.upload_background.assert_called_once()
+                service.plex.apply_game_changes.assert_not_called()
+
     def test_historical_artwork_only_does_not_write_metadata_or_mark_complete(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

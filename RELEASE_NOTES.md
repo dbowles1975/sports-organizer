@@ -1,4 +1,10 @@
-# Sports Organizer 1.6.3
+# Sports Organizer 1.6.4
+
+- Sorts completed backfills by game date or last update.
+- Selects individual completed games across pages or all completed games at once.
+- Reapplies artwork and metadata or artwork alone after checking eligible games and asking for confirmation.
+
+## Sports Organizer 1.6.3
 
 - Refreshes dashboard sign-in with a responsive branded card and inline errors.
 - Adds a season filter, game-date sorting, and an all-games view with backfill status.

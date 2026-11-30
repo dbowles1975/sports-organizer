@@ -4,7 +4,7 @@
 
 Organize completed NFL and UFC video copies into consistently named event folders on a NAS. Accepts Sportarr completion webhooks, offers polling, exposes an authenticated JSON API, and sends Pushover notifications after successful moves.
 
-**Source version: 1.6.3.** Includes a web dashboard and Plex backfill for existing NFL games.
+**Source version: 1.6.4.** Includes a web dashboard and Plex backfill for existing NFL games.
 
 ## Folder routes and naming
 
@@ -111,10 +111,10 @@ Health and startup logs identify the image version. Existing completed files are
 Build on the Docker host from this directory:
 
 ```sh
-docker build -t sports-organizer:1.6.3-local .
+docker build -t sports-organizer:1.6.4-local .
 ```
 
-In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.6.3-local`
+In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.6.4-local`
 (or replace the current image value if it is literal). Add the following environment
 entries to the service if deploying from an older stack definition. Keep the current
 mounts, network, and data directory. Disable the option to pull the image when
@@ -230,9 +230,11 @@ details, and the 1962 AFL Championship.
 Other games outside the schedule's coverage need a verified historical source.
 Applying changes requires
 `DRY_RUN=false`. If a Plex item changes after preview, preview it again.
-Use **Redo** under **Completed backfill** to preview and reapply changes to one
-completed item. It stays in the completed history. Use **View changes** to
-inspect the full proposal before applying it.
+In **Completed backfill**, sort by game date or last update and select individual
+games or **Select all completed games** across pages. Use **Artwork only** and
+enable replacement to apply a new style without changing metadata or file paths.
+The dashboard checks the selected items and asks for confirmation before writing
+to Plex.
 
 To fix on-disk names, check **Rename files and folders** before previewing.
 The preview shows the original and proposed paths. Renames are limited to
