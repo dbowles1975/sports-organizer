@@ -14,6 +14,34 @@ from test_organizer import game
 
 
 class MetadataTests(unittest.TestCase):
+    def test_legacy_rename_stays_stopped_and_can_clear_unchanged_video(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            old = root / "Chiefs at Panthers .mkv"
+            new = root / "Chiefs at Panthers.mkv"
+            old.write_bytes(b"video")
+            with closing(Organizer(Config(root / "data", {"nfl": (root, root)}, "x" * 24, dry_run=False))) as service:
+                service.plex = Mock()
+                service.db.execute("""INSERT INTO backfill_renames
+                    (library,item,source,destination,title,fingerprint,replace_existing,phase)
+                    VALUES(?,?,?,?,?,?,0,'rename')""",
+                    (service.backfill_library(), "319789", f"/nfl/CHIEFS/{old.name}",
+                     f"/nfl/CHIEFS/{new.name}", "Chiefs at Panthers", service.fingerprint(old)))
+                service.db.commit()
+                service.run_once()
+                self.assertEqual(service.backfill_rename_status()[0]["phase"], "rename")
+                self.assertFalse(new.exists())
+                service.plex.scan_folder.assert_not_called()
+                with self.assertRaisesRegex(ValueError, "no longer renames"):
+                    service.backfill_preview(0, rename_files=True)
+                old.rename(new)
+                with self.assertRaisesRegex(ValueError, "may have moved"):
+                    service.cancel_backfill_rename("319789")
+                new.rename(old)
+                self.assertEqual(service.cancel_backfill_rename("319789")["status"], "rename cleared")
+                self.assertEqual(service.backfill_rename_status(), [])
+                self.assertEqual(old.read_bytes(), b"video")
+
     def test_completed_can_sort_by_game_date_and_replace_only_artwork(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -65,10 +93,10 @@ class MetadataTests(unittest.TestCase):
                 service.schedule_rows = Mock(return_value=[game(season="1999")])
                 with patch("organizer.wikipedia_historical_week") as wiki, patch("organizer.poster_for") as poster, \
                      patch("organizer.background_for") as background:
-                    item = service.backfill_preview(0, historical_artwork_only=True, rename_files=True)["items"][0]
+                    item = service.backfill_preview(0, historical_artwork_only=True)["items"][0]
                     self.assertEqual(item["status"], "Artwork only")
                     self.assertEqual(item["changes"], {})
-                    self.assertIsNone(item["rename_to"])
+                    self.assertNotIn("rename_to", item)
                     self.assertEqual(service.backfill_apply("5", item["signature"], historical_artwork_only=True)["status"],
                                      "artwork updated")
                     wiki.assert_not_called()
@@ -134,64 +162,6 @@ class MetadataTests(unittest.TestCase):
             result = wikipedia_historical_week(organized_nfl_key("1980 - Week 06 - Oilers at Chiefs"))
         self.assertEqual(result, ("1980 - Week 06 - Oilers at Chiefs", "1980-10-12",
                                   None, fields, ["Oilers"], ["Titans", "Chiefs"]))
-
-    def test_backfill_rename_recovers_between_file_and_folder_and_waits_for_plex(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            old_title = "2019 - Superbowl 54 - 49ers at Chiefs"
-            new_title = "2019 - Super Bowl 54 - 49ers at Chiefs"
-            source = root / old_title / (old_title + ".mkv")
-            source.parent.mkdir()
-            source.write_bytes(b"game")
-            (source.parent / "Highlights-trailer.mp4").write_bytes(b"extra")
-            config = Config(root / "data", {"nfl": (root, root)}, "x" * 24, dry_run=False)
-            old_path = f"/nfl/CHIEFS/{old_title}/{old_title}.mkv"
-            new_path = f"/nfl/CHIEFS/{new_title}/{new_title}.mkv"
-            target = root / new_title / (new_title + ".mkv")
-            with closing(Organizer(config)) as service:
-                service.plex = Plex("http://plex:32400", "secret", "23")
-                video = ET.fromstring('<Video ratingKey="5" librarySectionID="23"><Media>'
-                                      f'<Part file="{old_path}"/></Media></Video>')
-                service.plex.game_details = Mock(return_value=video)
-                service.plex.videos_page = Mock(return_value=([video], 1))
-                service.schedule_rows = Mock(return_value=[
-                    game(day="2020-02-02", season="2019", kind="SB", away="SF", home="KC",),
-                ])
-                target.parent.mkdir()
-                with self.assertRaisesRegex(ValueError, "folder already exists"):
-                    service.backfill_rename_plan(old_path, new_title)
-                target.parent.rmdir()
-                with patch("organizer.chiefs_game_details", return_value={}):
-                    item = service.backfill_preview(0, rename_files=True)["items"][0]
-                    self.assertEqual(item["rename_to"], new_path)
-                    self.assertEqual(service.backfill_apply("5", item["signature"], rename_files=True)["status"],
-                                     "rename queued")
-                self.assertTrue(source.is_file())
-                source.rename(source.with_name(target.name))
-            with closing(Organizer(config)) as service:
-                service.plex = Plex("http://plex:32400", "secret", "23")
-                service.plex.scan_folder = Mock()
-                service.plex.find_video = Mock(return_value=video)
-                service.plex.game_details = Mock(return_value=video)
-                service.plex.apply_game_changes = Mock()
-                service.schedule_rows = Mock(return_value=[
-                    game(day="2020-02-02", season="2019", kind="SB", away="SF", home="KC"),
-                ])
-                service.process_backfill_rename()
-                self.assertEqual(target.read_bytes(), b"game")
-                self.assertEqual((target.parent / "Highlights-trailer.mp4").read_bytes(), b"extra")
-                self.assertFalse(source.parent.exists())
-                service.plex.scan_folder.assert_called_once_with("/nfl/CHIEFS")
-                service.process_backfill_rename()
-                service.plex.find_video.assert_not_called()
-                service.db.execute("UPDATE backfill_renames SET next_check=0")
-                part = video.find("Media/Part")
-                part.set("file", new_path)
-                with patch("organizer.chiefs_game_details", return_value={}):
-                    service.process_backfill_rename()
-                service.plex.find_video.assert_called_once_with(new_path)
-                service.plex.apply_game_changes.assert_called_once()
-                self.assertEqual(service.backfill_completed(0)["items"][0]["path"], new_path)
 
     def test_artwork_styles_persist_and_preview_uses_custom_style(self):
         with tempfile.TemporaryDirectory() as directory:

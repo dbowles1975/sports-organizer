@@ -157,7 +157,6 @@
     <p>Preview metadata and artwork for games already in Plex. The default fills missing fields and keeps existing video files and artwork.</p>
     <label><span><input id="replace" type="checkbox"> Replace existing Plex metadata and artwork</span></label>
     <label><span><input id="hide-pre-schedule" type="checkbox"> Hide games older than the available schedule</span></label>
-    <label><span><input id="rename-files" type="checkbox"> Rename files and folders to the standard game title</span></label>
     <label>Season <select id="backfill-season"><option value="">All seasons</option></select></label>
     <label>Historical games
       <select id="historical-mode">
@@ -170,7 +169,6 @@
     <button id="next" hidden>Next page</button>
     <button id="apply" hidden>Apply selected</button>
     <button id="apply-all" hidden>Update all</button>
-    <button id="refresh-renames">Refresh rename status</button>
     <div class="table" id="backfill-table" hidden>
       <table class="backfill-table compact-table preview-table">
         <thead><tr><th>Select</th><th>Game</th><th>Proposed changes</th><th>Status</th><th id="backfill-date-heading" aria-sort="none"><button id="backfill-date-sort">Game date</button></th></tr></thead>
@@ -402,7 +400,6 @@
   };
   function backfillOptions() {
     return {replace_existing: byId('replace').checked, hide_pre_schedule: byId('hide-pre-schedule').checked,
-            rename_files: byId('rename-files').checked,
             season: byId('backfill-season').value ? Number(byId('backfill-season').value) : null,
             date_order: backfillDateOrder,
             include_completed: byId('include-completed').checked,
@@ -410,7 +407,7 @@
   }
   function setBackfillBusy(value) {
     busy = value;
-    for (const id of ['scan', 'next', 'apply', 'apply-all', 'replace', 'hide-pre-schedule', 'rename-files',
+    for (const id of ['scan', 'next', 'apply', 'apply-all', 'replace', 'hide-pre-schedule',
       'automated-tab', 'pending-tab', 'completed-tab', 'missing-tab', 'completed-next',
       'backfill-season', 'backfill-date-sort', 'include-completed', 'historical-mode', 'completed-sort',
       'completed-select-all', 'completed-mode', 'completed-replace', 'completed-apply']) byId(id).disabled = value;
@@ -528,24 +525,33 @@
       }
       if (!csrf) return;
       const skipped = unchanged + errors.length;
-      status.textContent = changes.length + ' games ready. ' + skipped + ' skipped.' +
+      const plannedPosters = changes.filter(item => item.poster).length;
+      const plannedBackgrounds = changes.filter(item => item.background).length;
+      const artworkSummary = plannedPosters + ' posters and ' + plannedBackgrounds + ' backgrounds proposed.';
+      status.textContent = changes.length + ' games ready. ' + skipped + ' skipped. ' + artworkSummary +
         (errors.length ? ' ' + errors.join(' | ') : '');
       const action = artworkOnly ? 'artwork' : 'artwork and metadata';
       if (!changes.length || !confirm((replace ? 'Replace existing ' : 'Fill missing ') + action +
-          ' for ' + changes.length + ' completed games?')) return;
+          ' for ' + changes.length + ' completed games? ' + artworkSummary)) return;
       let applied = 0;
       let failed = 0;
+      let posters = 0;
+      let backgrounds = 0;
       for (const item of changes) {
         if (!csrf) break;
         status.textContent = 'Updating game ' + (applied + failed + 1) + ' of ' + changes.length + '…';
         try {
-          await request('/backfill/apply', {
+          const result = await request('/backfill/apply', {
             id: item.id, signature: item.signature, replace_existing: replace, redo: true, artwork_only: artworkOnly
           });
-          applied++;
+          if (result.status === 'updated' || result.status === 'artwork updated') applied++;
+          else { failed++; errors.push(item.title + ': ' + sentenceCase(result.status)); }
+          if (result.uploaded?.includes('poster')) posters++;
+          if (result.uploaded?.includes('background')) backgrounds++;
         } catch (error) { failed++; errors.push(item.title + ': ' + error.message); }
       }
-      status.textContent = 'Updated ' + applied + ' games. ' + skipped + ' skipped. ' + failed + ' failed.' +
+      status.textContent = 'Updated ' + applied + ' games. ' + skipped + ' skipped. ' + failed + ' failed. ' +
+        'Uploaded ' + posters + ' posters and ' + backgrounds + ' backgrounds on successful games.' +
         (errors.length ? ' ' + errors.join(' | ') : '');
       allCompletedSelected = false;
       completedSelection.clear();
@@ -566,7 +572,6 @@
     for (const season of seasons) byId('backfill-season').add(new Option(String(season), String(season)));
     seasonsLoaded = true;
   }
-  byId('refresh-renames').onclick = () => refreshRenames().catch(error => message(error.message));
   byId('completed-tab').onclick = () => showCompleted(0);
   byId('completed-next').onclick = () => showCompleted(completedNext);
   byId('missing-tab').onclick = () => showView('missing');
@@ -615,19 +620,20 @@
     status.replaceChildren();
     for (const item of items) {
       const row = document.createElement('p');
-      row.textContent = item.title + ' — ' + (item.error ||
-        ({rename: 'Rename queued', scan: 'Pending Plex scan', waiting: 'Waiting for Plex'}[item.phase] || item.phase));
-      if (item.phase === 'failed') {
-        const retry = document.createElement('button');
-        retry.textContent = 'Retry rename or metadata';
-        retry.onclick = async () => {
-          if (!confirm('Retry renaming or updating ' + item.title + '?')) return;
-          retry.disabled = true;
-          try { await request('/backfill/renames/retry', {id: item.id}); await refreshRenames(); }
-          catch (error) { message(error.message); retry.disabled = false; }
-        };
-        row.append(' ', retry);
-      }
+      row.textContent = item.title + ' — ' + (item.error || 'Legacy rename stopped');
+      const skip = document.createElement('button');
+      skip.textContent = 'Continue without rename';
+      skip.onclick = async () => {
+        skip.disabled = true;
+        try {
+          await request('/backfill/renames/cancel', {id: item.id});
+          await scan(0);
+        } catch (error) {
+          message(error.message);
+          skip.disabled = false;
+        }
+      };
+      row.append(' ', skip);
       status.append(row);
     }
   }
@@ -653,8 +659,7 @@
           title: 'Title', titleSort: 'Sort title', originallyAvailableAt: 'Release date',
           contentRating: 'Content rating', studio: 'Studio', editionTitle: 'Edition', summary: 'Summary'
         }[key.replace('.value', '')] || key)) + ': ' + value);
-      const rename = item.rename_to ? 'Rename from: ' + item.path + '\nRename to: ' + item.rename_to : '';
-      const proposed = [...changes, item.poster, item.background, rename].filter(Boolean).join('\n');
+      const proposed = [...changes, item.poster, item.background].filter(Boolean).join('\n');
       const game = row.insertCell();
       game.dataset.label = 'Game';
       appendCellLine(game, title);
@@ -705,7 +710,7 @@
     } catch (error) { message(error.message); }
     finally { setBackfillBusy(false); }
   }
-  byId('replace').onchange = byId('hide-pre-schedule').onchange = byId('rename-files').onchange = resetBackfill;
+  byId('replace').onchange = byId('hide-pre-schedule').onchange = resetBackfill;
   byId('historical-mode').onchange = byId('include-completed').onchange = () => {
     resetBackfill();
     scan(0);
@@ -724,21 +729,18 @@
   byId('next').onclick = () => scan(nextPage);
   async function applyGames(items, options) {
     let updated = 0;
-    let queued = 0;
     const failures = [];
     for (const item of items) {
       if (!csrf) break;
-      byId('backfill-progress').textContent = 'Updating game ' + (updated + queued + failures.length + 1) + ' of ' + items.length + '…';
+      byId('backfill-progress').textContent = 'Updating game ' + (updated + failures.length + 1) + ' of ' + items.length + '…';
       const row = [...byId('backfill').rows].find(row => row.dataset.id === item.id);
       try {
         const result = await request('/backfill/apply', {
           id: item.id, signature: item.signature, replace_existing: options.replace_existing,
-          rename_files: options.rename_files,
           historical_artwork_only: options.historical_artwork_only
         });
-        if (result.status === 'rename queued') queued++; else updated++;
-        if (row && (result.status === 'artwork updated' || byId('include-completed').checked) &&
-            result.status !== 'rename queued') {
+        updated++;
+        if (row && (result.status === 'artwork updated' || byId('include-completed').checked)) {
           row.cells[0].replaceChildren();
           row.cells[3].replaceChildren();
           appendCellLine(row.cells[3], result.status === 'artwork updated' ? 'Artwork updated · Pending review' : 'Completed');
@@ -752,18 +754,16 @@
         failures.push((item.title || 'Plex item ' + item.id) + ' — ' + error.message);
       }
     }
-    const attempted = updated + queued + failures.length;
+    const attempted = updated + failures.length;
     byId('backfill-table').hidden = !byId('backfill').rows.length;
     byId('apply').hidden = !byId('backfill').querySelector('input');
     byId('backfill-progress').textContent = 'Updated ' + updated + ' of ' + items.length + ' games.' +
-      (queued ? ' Queued ' + queued + ' renames.' : '') +
       (failures.length ? ' ' + failures.length + ' failed. ' + failures.join(' | ') : '') +
       (attempted < items.length ? ' Sign in again to continue.' : '');
-    if (queued && csrf) await refreshRenames();
   }
   function confirmUpdates(count, options) {
     return confirm((options.replace_existing ? 'Replace existing metadata and artwork for ' : 'Apply updates to ') +
-      count + ' Plex games?' + (options.rename_files ? ' Approved file and folder renames will also be queued.' : ''));
+      count + ' Plex games?');
   }
   byId('apply').onclick = async () => {
     if (busy) return;

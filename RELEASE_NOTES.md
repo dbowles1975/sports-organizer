@@ -1,4 +1,10 @@
-# Sports Organizer 1.6.4
+# Sports Organizer 1.6.5
+
+- Updates existing Plex games in place and removes file and folder renames from backfill.
+- Adds Continue without rename to clear legacy rename records when the original video is unchanged.
+- Reports poster and background counts separately and identifies failed artwork steps.
+
+## Sports Organizer 1.6.4
 
 - Sorts completed backfills by game date or last update.
 - Selects individual completed games across pages or all completed games at once.

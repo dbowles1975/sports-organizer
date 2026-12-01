@@ -54,7 +54,7 @@ Checked items are implemented. Unchecked items are planned and are not included 
 
 - [x] Read-only backfill preview and explicit apply, with separate pending and completed views.
 - [x] Preserve manual metadata/artwork unless replacement is explicitly selected.
-- [x] Opt-in backfill renames with protected destination checks and a Plex scan before updating metadata.
+- [x] Keep backfill metadata and artwork updates separate from automatic file organization.
 - [x] Check for missing games in the Plex library against a selected nflverse season.
 - [ ] Establish historical sources for games before 1999; do not assume modern playoff formats.
 - [ ] Historical franchise names and actual home starting QB; flag missing/ambiguous records instead of guessing.
