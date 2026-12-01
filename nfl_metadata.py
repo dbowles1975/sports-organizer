@@ -199,7 +199,15 @@ def fetch_matchup_image(base, away, home, name, style):
     style = validate_artwork_style(style)
     endpoint = f"/cover?style={style}" if name == "poster" else f"/thumb?aspect=16-9&style={style}"
     route = "/nfl/" + "/".join(urllib.parse.quote(name, safe="") for name in (away, home))
-    request = urllib.request.Request(base + route + endpoint, headers={"Accept": "image/*"})
+    return fetch_game_thumbs_image(base + route + endpoint, name)
+
+
+def fetch_team_logo(base, team):
+    return fetch_game_thumbs_image(base + "/nfl/" + urllib.parse.quote(team, safe="") + "/logo", "team logo")
+
+
+def fetch_game_thumbs_image(url, name):
+    request = urllib.request.Request(url, headers={"Accept": "image/*"})
     limit = 16 * 1024 * 1024
     with urllib.request.urlopen(request, timeout=15) as response:
         data = response.read(limit + 1)
@@ -267,6 +275,9 @@ class Plex:
         page = ET.fromstring(data)
         videos = page.findall("Video")
         return videos, int(page.get("totalSize", str(start + len(videos))))
+
+    def collections(self):
+        return ET.fromstring(self.request(self.section + "/collections")).findall("Directory")
 
     def find_video(self, file_path):
         start = 0

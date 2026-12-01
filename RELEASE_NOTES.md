@@ -1,4 +1,11 @@
-# Sports Organizer 1.6.5
+# Sports Organizer 1.6.6
+
+- Searches existing Plex games and saves manually selected NFL schedule matches after applying a preview.
+- Uses the Chiefs logo for Highlights posters and offers logo posters for team and Chiefs starting-QB collections.
+- Matches Super Bowl names with Roman numerals, reversed teams, calendar years, and Plex edition suffixes while preserving existing Editions.
+- Removes Service health and Preview a rename from the dashboard. Their API endpoints remain available.
+
+## Sports Organizer 1.6.5
 
 - Updates existing Plex games in place and removes file and folder renames from backfill.
 - Adds Continue without rename to clear legacy rename records when the original video is unchanged.

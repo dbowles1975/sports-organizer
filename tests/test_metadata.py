@@ -14,6 +14,66 @@ from test_organizer import game
 
 
 class MetadataTests(unittest.TestCase):
+    def test_manual_match_is_signed_and_saved_for_later_redo(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with closing(Organizer(Config(root / "data", {"nfl": (root, root)}, "x" * 24, dry_run=False))) as service:
+                service.plex = Plex("http://plex:32400", "secret", "23")
+                video = ET.fromstring('<Video ratingKey="9" librarySectionID="23" title="Mystery game"><Media>'
+                                      '<Part file="/nfl/Unknown clip.mkv"/></Media></Video>')
+                service.plex.videos_page = Mock(return_value=([video], 1))
+                service.plex.game_details = Mock(return_value=video)
+                service.plex.apply_game_changes = Mock()
+                service.schedule_rows = Mock(return_value=[dict(game(week="9"), home_qb_name="Patrick Mahomes")])
+                with patch("organizer.chiefs_game_details", return_value={}):
+                    review = service.backfill_preview(0, query="unknown clip")["items"][0]
+                    self.assertEqual((review["id"], review["status"]), ("9", "Pending review"))
+                    match = service.search_schedule_matches("Jets Chiefs")[0]["id"]
+                    item = service.backfill_preview(0, manual_item="9", manual_match=match)["items"][0]
+                    self.assertEqual(item["changes"]["editionTitle.value"], "Week 09 - Jets at Chiefs")
+                    service.backfill_apply("9", item["signature"], manual_match=match)
+                    self.assertTrue(service.backfill_preview(0, redo_item="9")["items"][0]["signature"])
+
+    def test_highlights_and_team_collection_use_team_logos(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = Config(root / "data", {"nfl": (root, root)}, "x" * 24,
+                            dry_run=False, game_thumbs_url="http://game-thumbs")
+            with closing(Organizer(config)) as service:
+                service.plex = Plex("http://plex:32400", "secret", "23")
+                video = ET.fromstring('<Video ratingKey="9" librarySectionID="23" title="Season Highlights"><Media>'
+                                      '<Part file="/nfl/Season Highlights.mkv"/></Media></Video>')
+                service.plex.videos_page = Mock(return_value=([video], 1))
+                service.plex.game_details = Mock(return_value=video)
+                service.plex.upload_poster = Mock()
+                service.plex.apply_game_changes = Mock()
+                service.plex.collections = Mock(return_value=[
+                    ET.fromstring('<Directory ratingKey="10" title="Falcons"/>'),
+                    ET.fromstring('<Directory ratingKey="11" title="Patrick Mahomes"/>'),
+                    ET.fromstring('<Directory ratingKey="12" title="Other collection"/>'),
+                ])
+                service.schedule_rows = Mock(return_value=[dict(game(), home_qb_name="Patrick Mahomes")])
+                with patch("organizer.fetch_team_logo", return_value=(b"image", ".png")) as logo:
+                    item = service.backfill_preview(0)["items"][0]
+                    self.assertIn("Chiefs logo", item["poster"])
+                    self.assertEqual(item["changes"], {})
+                    self.assertIsNone(item["background"])
+                    service.backfill_apply("9", item["signature"])
+                    self.assertEqual([item["title"] for item in service.team_collections()], ["Falcons", "Patrick Mahomes"])
+                    service.set_collection_logo("10")
+                    service.set_collection_logo("11")
+                    self.assertEqual([call.args[1] for call in logo.call_args_list], ["Chiefs", "Falcons", "Chiefs"])
+                service.plex.apply_game_changes.assert_not_called()
+                self.assertEqual([call.args[0] for call in service.plex.upload_poster.call_args_list], ["9", "10", "11"])
+
+    def test_super_bowl_matches_edition_suffix_roman_number_and_reversed_teams(self):
+        expected = organized_nfl_key("2019 - Super Bowl 54 - 49ers at Chiefs")
+        self.assertIsNotNone(expected)
+        self.assertEqual(organized_nfl_key("2020 - Super Bowl LIV - Chiefs vs. 49ers {edition-International}"),
+                         expected)
+        self.assertEqual(organized_nfl_key("2019 - Superbowl 54 - 49ers at Chiefs {edition-US}"), expected)
+        self.assertIsNone(organized_nfl_key("2019 - Week 01 - Chiefs vs. 49ers"))
+
     def test_legacy_rename_stays_stopped_and_can_clear_unchanged_video(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

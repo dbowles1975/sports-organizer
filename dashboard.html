@@ -123,15 +123,6 @@
 </section>
 <p id="message" role="status" hidden></p>
 <main id="dashboard" hidden>
-  <section><h2>Service health</h2><p id="health"></p></section>
-  <section>
-    <h2>Preview a rename</h2>
-    <form id="preview">
-      <label>Sport <select name="sport"><option value="nfl">NFL</option><option value="ufc">UFC</option></select></label>
-      <label>Filename <input name="filename" required></label><button>Preview</button>
-    </form>
-    <pre id="result" aria-live="polite"></pre>
-  </section>
   <section aria-label="Job and library views">
     <div role="group" aria-label="Dashboard view">
       <button id="automated-tab" aria-pressed="true">Automated jobs</button>
@@ -154,6 +145,10 @@
   <section id="manual-panel" hidden>
     <h2>Update existing NFL games</h2>
     <div id="pending-panel">
+    <form id="library-search">
+      <label>Find a game <input name="query" type="search" maxlength="200" placeholder="e.g. 2024 Chiefs Panthers"></label>
+      <button>Search library</button>
+    </form>
     <p>Preview metadata and artwork for games already in Plex. The default fills missing fields and keeps existing video files and artwork.</p>
     <label><span><input id="replace" type="checkbox"> Replace existing Plex metadata and artwork</span></label>
     <label><span><input id="hide-pre-schedule" type="checkbox"> Hide games older than the available schedule</span></label>
@@ -240,11 +235,32 @@
       </form>
     </details>
   </section>
+  <section>
+    <details>
+      <summary>Team and QB collection posters</summary>
+      <p>Set a Game Thumbs logo as the collection poster. Chiefs starting-QB collections use the Chiefs logo.</p>
+      <button id="load-team-collections">Load collections</button>
+      <label>Collection <select id="team-collection" disabled></select></label>
+      <button id="apply-team-logo" disabled>Set collection logo</button>
+      <p id="collection-logo-status" role="status"></p>
+    </details>
+  </section>
 </main>
 <dialog id="change-details" aria-labelledby="change-title">
   <h2 id="change-title">Proposed changes</h2>
   <pre id="change-text"></pre>
   <button id="close-changes">Close</button>
+</dialog>
+<dialog id="manual-match-dialog" aria-labelledby="manual-match-title">
+  <h2 id="manual-match-title">Match game manually</h2>
+  <form id="schedule-search">
+    <label>Search the NFL schedule <input name="query" type="search" minlength="2" maxlength="100" required></label>
+    <button>Find matches</button>
+  </form>
+  <p id="manual-match-status" role="status"></p>
+  <label>Schedule match <select id="schedule-match" disabled></select></label>
+  <button id="preview-manual-match" disabled>Preview match</button>
+  <button id="close-manual-match">Cancel</button>
 </dialog>
 <script>
   const byId = id => document.getElementById(id);
@@ -258,6 +274,8 @@
   let busy = false;
   let artworkLoaded = false;
   let recentJobs = [];
+  let libraryQuery = '';
+  let manualMatchItem = null;
   async function request(path, body, headers = {}) {
     const options = {headers};
     if (body !== undefined) {
@@ -294,11 +312,7 @@
     byId('login-error').textContent = '';
   }
   async function refresh() {
-    const [health, data] = await Promise.all([request('/health'), request('/jobs')]);
-    byId('health').textContent = [
-      health.healthy ? 'Healthy' : 'Needs attention', health.version, sentenceCase(health.watch_mode),
-      health.dry_run ? 'Dry run enabled' : 'Live moves enabled', health.worker_error
-    ].filter(Boolean).join(' · ');
+    const data = await request('/jobs');
     recentJobs = data.jobs;
     renderJobs();
   }
@@ -365,7 +379,14 @@
     catch (error) { message(error.message); return; }
     csrf = '';
     recentJobs = [];
-    for (const id of ['jobs', 'result', 'health']) byId(id).replaceChildren();
+    byId('jobs').replaceChildren();
+    byId('library-search').reset();
+    libraryQuery = '';
+    manualMatchItem = null;
+    byId('manual-match-dialog').close();
+    byId('team-collection').replaceChildren();
+    byId('team-collection').disabled = byId('apply-team-logo').disabled = true;
+    byId('collection-logo-status').textContent = '';
     resetBackfill();
     seasonsLoaded = false;
     byId('backfill-season').length = 1;
@@ -391,19 +412,12 @@
     if (csrf) { await refresh(); signedIn(true); }
   }).catch(error => message(error.message));
   byId('refresh').onclick = () => refresh().catch(error => message(error.message));
-  byId('preview').onsubmit = async event => {
-    event.preventDefault();
-    try {
-      const result = await request('/preview', Object.fromEntries(new FormData(event.target)));
-      byId('result').textContent = JSON.stringify(result, null, 2);
-    } catch (error) { byId('result').textContent = error.message; }
-  };
   function backfillOptions() {
     return {replace_existing: byId('replace').checked, hide_pre_schedule: byId('hide-pre-schedule').checked,
             season: byId('backfill-season').value ? Number(byId('backfill-season').value) : null,
             date_order: backfillDateOrder,
             include_completed: byId('include-completed').checked,
-            historical_artwork_only: byId('historical-mode').value === 'artwork'};
+            historical_artwork_only: byId('historical-mode').value === 'artwork', query: libraryQuery};
   }
   function setBackfillBusy(value) {
     busy = value;
@@ -651,6 +665,10 @@
         choice.setAttribute('aria-label', 'Select ' + title);
         choice.dataset.id = item.id;
         choice.dataset.signature = item.signature;
+        if (item.manual_match) {
+          choice.dataset.manualMatch = item.manual_match;
+          choice.dataset.redo = String(item.redo);
+        }
         select.append(choice);
         row.dataset.id = item.id;
       }
@@ -682,6 +700,13 @@
         };
         proposal.append(view);
       } else appendCellLine(proposal, 'No changes');
+      if (item.id && libraryQuery && !item.manual_match) {
+        const match = document.createElement('button');
+        match.textContent = 'Match manually';
+        match.setAttribute('aria-label', 'Match ' + title + ' manually');
+        match.onclick = () => openManualMatch(item);
+        proposal.append(match);
+      }
     }
   }
   function appendCellLine(cell, value) {
@@ -692,6 +717,57 @@
     cell.append(text);
   }
   byId('close-changes').onclick = () => byId('change-details').close();
+  byId('library-search').onsubmit = event => {
+    event.preventDefault();
+    if (busy) return;
+    libraryQuery = new FormData(event.target).get('query').trim();
+    resetBackfill();
+    scan(0);
+  };
+  function openManualMatch(item) {
+    manualMatchItem = item.id;
+    byId('manual-match-title').textContent = item.title;
+    byId('schedule-search').reset();
+    byId('schedule-match').replaceChildren();
+    byId('schedule-match').disabled = byId('preview-manual-match').disabled = true;
+    byId('manual-match-status').textContent = 'Find the correct schedule entry before previewing changes.';
+    byId('manual-match-dialog').showModal();
+  }
+  byId('close-manual-match').onclick = () => byId('manual-match-dialog').close();
+  byId('schedule-search').onsubmit = async event => {
+    event.preventDefault();
+    const status = byId('manual-match-status');
+    const select = byId('schedule-match');
+    select.replaceChildren();
+    select.disabled = byId('preview-manual-match').disabled = true;
+    try {
+      const {items} = await request('/backfill/matches', {query: new FormData(event.target).get('query')});
+      for (const item of items) select.add(new Option(item.title + ' (' + item.date + ')', item.id));
+      select.disabled = byId('preview-manual-match').disabled = !items.length;
+      status.textContent = items.length ? 'Select the correct game.' : 'No schedule matches found.';
+    } catch (error) { status.textContent = error.message; }
+  };
+  byId('preview-manual-match').onclick = async () => {
+    if (busy) return;
+    setBackfillBusy(true);
+    try {
+      const {items} = await request('/backfill/preview', {
+        start: 0, ...backfillOptions(), manual_item: manualMatchItem, manual_match: byId('schedule-match').value
+      });
+      if (!items[0]?.signature) {
+        byId('manual-match-status').textContent = items[0]?.warning || 'No changes proposed with the current replacement setting.';
+        return;
+      }
+      byId('manual-match-dialog').close();
+      renderBackfill(items);
+      byId('backfill').querySelector('input').checked = true;
+      nextPage = null;
+      byId('apply-all').hidden = byId('next').hidden = true;
+      byId('apply').hidden = false;
+      message('Review the proposed match before applying.');
+    } catch (error) { byId('manual-match-status').textContent = error.message; }
+    finally { setBackfillBusy(false); }
+  };
   async function scan(start) {
     if (busy) return;
     setBackfillBusy(true);
@@ -737,7 +813,8 @@
       try {
         const result = await request('/backfill/apply', {
           id: item.id, signature: item.signature, replace_existing: options.replace_existing,
-          historical_artwork_only: options.historical_artwork_only
+          historical_artwork_only: options.historical_artwork_only,
+          manual_match: item.manualMatch || null, redo: item.redo === 'true'
         });
         updated++;
         if (row && (result.status === 'artwork updated' || byId('include-completed').checked)) {
@@ -801,6 +878,33 @@
     } finally { setBackfillBusy(false); }
   };
   const artworkForm = byId('artwork-form');
+  byId('load-team-collections').onclick = async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    const select = byId('team-collection');
+    const status = byId('collection-logo-status');
+    select.replaceChildren();
+    select.disabled = byId('apply-team-logo').disabled = true;
+    try {
+      const {items} = await request('/artwork/team-collections');
+      for (const item of items) select.add(new Option(item.title, item.id));
+      select.disabled = byId('apply-team-logo').disabled = !items.length;
+      status.textContent = items.length ? 'Select a collection.' : 'No recognized team or QB collections found.';
+    } catch (error) { status.textContent = error.message; }
+    finally { button.disabled = false; }
+  };
+  byId('apply-team-logo').onclick = async event => {
+    const select = byId('team-collection');
+    const status = byId('collection-logo-status');
+    if (!select.value || !confirm('Set the Game Thumbs logo as the poster for ' + select.selectedOptions[0].text + '?')) return;
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await request('/artwork/team-collections', {id: select.value});
+      status.textContent = 'Collection poster updated.';
+    } catch (error) { status.textContent = error.message; }
+    finally { button.disabled = false; }
+  };
   function artworkImage(kind, style) {
     const image = document.createElement('img');
     image.src = '/artwork/preview/' + kind + '/' + style;
