@@ -1,4 +1,10 @@
-# Sports Organizer 1.6.6
+# Sports Organizer 1.7.0
+
+- Combines pending and completed NFL games into one searchable, sortable library table.
+- Lets selected games receive independent metadata and artwork updates, including games already completed.
+- Reports poster and background uploads separately and accepts the existing spelling `Bucaneers` for matching.
+
+## Sports Organizer 1.6.6
 
 - Searches existing Plex games and saves manually selected NFL schedule matches after applying a preview.
 - Uses the Chiefs logo for Highlights posters and offers logo posters for team and Chiefs starting-QB collections.

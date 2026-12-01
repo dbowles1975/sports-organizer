@@ -14,6 +14,46 @@ from test_organizer import game
 
 
 class MetadataTests(unittest.TestCase):
+    def test_unified_library_preserves_independent_artwork_and_metadata_actions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = Config(root / "data", {"nfl": (root, root)}, "x" * 24, dry_run=False,
+                            game_thumbs_url="http://game-thumbs")
+            with closing(Organizer(config)) as service:
+                service.plex = Plex("http://plex:32400", "secret", "23")
+                title = "2021 - AFC Championship - Bengals at Chiefs"
+                video = ET.fromstring(f'<Video ratingKey="5" librarySectionID="23" title="{title}"><Media>'
+                                      f'<Part file="/nfl/{title}.mkv"/></Media></Video>')
+                service.plex.videos_page = Mock(return_value=([video], 1))
+                service.plex.game_details = Mock(return_value=video)
+                service.plex.upload_poster = Mock()
+                service.plex.upload_background = Mock()
+                service.plex.apply_game_changes = Mock()
+                service.schedule_rows = Mock(return_value=[dict(
+                    game(day="2022-01-30", season="2021", kind="CON", away="CIN", home="KC"),
+                    home_qb_name="Patrick Mahomes")])
+                self.assertEqual(service.backfill_library_items()[0]["status"], "Pending backfill")
+                with patch("organizer.poster_for"), patch("organizer.background_for"):
+                    art = service.backfill_preview(0, library_item="5", artwork_only=True)["items"][0]
+                    self.assertEqual(art["changes"], {})
+                    service.backfill_apply("5", art["signature"], artwork_only=True)
+                self.assertEqual(service.backfill_library_items()[0]["status"], "Artwork updated")
+                service.plex.apply_game_changes.assert_not_called()
+                with patch("organizer.chiefs_game_details", return_value={}):
+                    meta = service.backfill_preview(0, library_item="5", metadata_only=True)["items"][0]
+                    self.assertIsNone(meta["poster"])
+                    self.assertIsNone(meta["background"])
+                    service.backfill_apply("5", meta["signature"], metadata_only=True)
+                self.assertEqual(service.backfill_library_items()[0]["status"], "Completed")
+                self.assertTrue(service.backfill_preview(0, library_item="5", artwork_only=True)["items"][0]["redo"])
+                service.plex.upload_poster.assert_called_once()
+                service.plex.upload_background.assert_called_once()
+                service.plex.apply_game_changes.assert_called_once()
+
+    def test_backfill_accepts_existing_buccaneers_misspelling(self):
+        self.assertEqual(organized_nfl_key("2012 - Week 06 - Chiefs at Bucaneers"),
+                         ("2012", "week 6", "KC", "TB"))
+
     def test_manual_match_is_signed_and_saved_for_later_redo(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

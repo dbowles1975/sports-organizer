@@ -70,9 +70,16 @@
   .preview-table th:nth-child(3) { width: 9rem; }
   .preview-table th:nth-child(4) { width: 12rem; }
   .preview-table th:nth-child(5) { width: 8rem; }
-  .completed-table th:nth-child(1) { width: 4rem; }
-  .completed-table th:nth-child(2) { width: 32%; }
-  .completed-table th:nth-child(4) { width: 10rem; }
+  .library-tools, .library-bulk { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; margin-bottom: .75rem; }
+  .library-tools label:first-child { flex: 1 1 15rem; }
+  .library-bulk label { display: flex; align-items: center; gap: .3rem; }
+  .library-window { max-height: min(68vh, 58rem); overflow: auto; }
+  .library-table thead th { position: sticky; top: 0; z-index: 1; background: #1a263b; }
+  .library-table th:first-child { width: 4rem; }
+  .library-table th:nth-child(3) { width: 8rem; }
+  .library-table th:nth-child(4) { width: 10rem; }
+  .library-table th:nth-child(n+5) { width: 6rem; }
+  .library-table td button { min-height: 2.2rem; margin-top: .3rem; font-size: .875rem; }
   dialog { width: min(42rem, calc(100% - 3rem)); max-height: 80vh; border: 1px solid #72839d;
     border-radius: .65rem; background: #1a263b; color: #eef4ff; }
   dialog::backdrop { background: #101827bb; }
@@ -106,6 +113,7 @@
     .backfill-table td + td { border-left: 0; }
     .compact-table { min-width: 0; }
     .compact-table td { height: auto; }
+    .library-window { overflow: auto; }
   }
 </style>
 <body class="signed-out">
@@ -126,8 +134,7 @@
   <section aria-label="Job and library views">
     <div role="group" aria-label="Dashboard view">
       <button id="automated-tab" aria-pressed="true">Automated jobs</button>
-      <button id="pending-tab" aria-pressed="false">Pending backfill</button>
-      <button id="completed-tab" aria-pressed="false">Completed backfill</button>
+      <button id="library-tab" aria-pressed="false">NFL library</button>
       <button id="missing-tab" aria-pressed="false">Missing games</button>
     </div>
   </section>
@@ -142,64 +149,39 @@
     <div class="table"><table><thead><tr><th>Job</th><th>Video</th><th>Move</th><th>Metadata</th><th>Action</th></tr></thead>
     <tbody id="jobs"></tbody></table></div>
   </section>
-  <section id="manual-panel" hidden>
-    <h2>Update existing NFL games</h2>
-    <div id="pending-panel">
-    <form id="library-search">
-      <label>Find a game <input name="query" type="search" maxlength="200" placeholder="e.g. 2024 Chiefs Panthers"></label>
-      <button>Search library</button>
-    </form>
-    <p>Preview metadata and artwork for games already in Plex. The default fills missing fields and keeps existing video files and artwork.</p>
-    <label><span><input id="replace" type="checkbox"> Replace existing Plex metadata and artwork</span></label>
-    <label><span><input id="hide-pre-schedule" type="checkbox"> Hide games older than the available schedule</span></label>
-    <label>Season <select id="backfill-season"><option value="">All seasons</option></select></label>
-    <label>Historical games
-      <select id="historical-mode">
-        <option value="wikipedia">Use verified Wikipedia details</option>
-        <option value="artwork">Poster and background only</option>
-      </select>
-    </label>
-    <label><span><input id="include-completed" type="checkbox"> Show all library games, including completed</span></label>
-    <button id="scan">Preview library</button>
-    <button id="next" hidden>Next page</button>
-    <button id="apply" hidden>Apply selected</button>
-    <button id="apply-all" hidden>Update all</button>
-    <div class="table" id="backfill-table" hidden>
-      <table class="backfill-table compact-table preview-table">
-        <thead><tr><th>Select</th><th>Game</th><th>Proposed changes</th><th>Status</th><th id="backfill-date-heading" aria-sort="none"><button id="backfill-date-sort">Game date</button></th></tr></thead>
+  <section id="library-panel" hidden>
+    <h2>NFL library</h2>
+    <div class="library-tools">
+      <label>Find a game <input id="library-query" type="search" maxlength="200" placeholder="e.g. 2024 Chiefs Panthers"></label>
+      <label>Season <select id="backfill-season"><option value="">All seasons</option></select></label>
+      <label>Sort by
+        <select id="library-sort">
+          <option value="date-desc">Game date, newest first</option>
+          <option value="date-asc">Game date, oldest first</option>
+          <option value="status">Status, A–Z</option>
+          <option value="status-desc">Status, Z–A</option>
+        </select>
+      </label>
+      <button id="apply-all">Apply all</button>
+      <button id="reload-library">Refresh</button>
+    </div>
+    <div class="library-bulk">
+      <label><input id="select-library" type="checkbox"> Select all filtered games</label>
+      <label><input id="select-metadata" type="checkbox"> Metadata for selected</label>
+      <label><input id="select-artwork" type="checkbox"> Artwork for selected</label>
+    </div>
+    <p id="backfill-progress" role="status"></p>
+    <div class="table library-window" id="backfill-table" tabindex="0" role="region" aria-label="NFL library games" hidden>
+      <table class="backfill-table compact-table library-table">
+        <thead><tr>
+          <th>Select</th>
+          <th>Game</th><th>Game date</th><th>Status</th>
+          <th>Metadata</th><th>Artwork</th>
+        </tr></thead>
         <tbody id="backfill"></tbody>
       </table>
     </div>
-    <p id="backfill-progress" role="status"></p>
     <div id="rename-status"></div>
-    </div>
-    <div id="completed-panel" hidden>
-      <label>Sort completed games
-        <select id="completed-sort">
-          <option value="updated:desc">Recently updated first</option>
-          <option value="updated:asc">Least recently updated first</option>
-          <option value="game:desc">Newest game date first</option>
-          <option value="game:asc">Oldest game date first</option>
-        </select>
-      </label>
-      <label><span><input type="checkbox" id="completed-select-all"> Select all completed games</span></label>
-      <label>Apply to selected games
-        <select id="completed-mode">
-          <option value="both">Artwork and metadata</option>
-          <option value="artwork">Artwork only</option>
-        </select>
-      </label>
-      <label><span><input type="checkbox" id="completed-replace"> Replace existing artwork or metadata in the selected mode</span></label>
-      <button id="completed-apply">Apply selected</button>
-      <p id="completed-status" role="status"></p>
-      <div class="table" id="completed-table" hidden>
-        <table class="backfill-table compact-table completed-table">
-          <thead><tr><th>Select</th><th>Game</th><th>Video file</th><th id="completed-date-header">Updated</th></tr></thead>
-          <tbody id="completed-items"></tbody>
-        </table>
-      </div>
-      <button id="completed-next" hidden>Next page</button>
-    </div>
   </section>
   <section id="missing-panel" hidden>
     <h2>Missing games</h2>
@@ -259,22 +241,18 @@
   </form>
   <p id="manual-match-status" role="status"></p>
   <label>Schedule match <select id="schedule-match" disabled></select></label>
-  <button id="preview-manual-match" disabled>Preview match</button>
+  <button id="preview-manual-match" disabled>Use match</button>
   <button id="close-manual-match">Cancel</button>
 </dialog>
 <script>
   const byId = id => document.getElementById(id);
   let csrf = '';
-  let nextPage = null;
-  let completedNext = null;
-  let allCompletedSelected = false;
-  const completedSelection = new Set();
-  let backfillDateOrder = '';
-  let seasonsLoaded = false;
+  let libraryGames = [];
+  let libraryLoaded = false;
+  const gameChoices = new Map();
   let busy = false;
   let artworkLoaded = false;
   let recentJobs = [];
-  let libraryQuery = '';
   let manualMatchItem = null;
   async function request(path, body, headers = {}) {
     const options = {headers};
@@ -380,20 +358,20 @@
     csrf = '';
     recentJobs = [];
     byId('jobs').replaceChildren();
-    byId('library-search').reset();
-    libraryQuery = '';
+    byId('library-query').value = '';
     manualMatchItem = null;
     byId('manual-match-dialog').close();
     byId('team-collection').replaceChildren();
     byId('team-collection').disabled = byId('apply-team-logo').disabled = true;
     byId('collection-logo-status').textContent = '';
-    resetBackfill();
-    seasonsLoaded = false;
+    libraryGames = [];
+    libraryLoaded = false;
+    gameChoices.clear();
+    byId('backfill').replaceChildren();
+    byId('backfill-table').hidden = true;
     byId('backfill-season').length = 1;
-    byId('completed-items').replaceChildren();
-    allCompletedSelected = false;
-    completedSelection.clear();
-    updateCompletedSelection();
+    byId('backfill-progress').textContent = '';
+    byId('rename-status').replaceChildren();
     byId('missing-items').replaceChildren();
     byId('missing-status').textContent = '';
     byId('missing-table').hidden = true;
@@ -412,189 +390,30 @@
     if (csrf) { await refresh(); signedIn(true); }
   }).catch(error => message(error.message));
   byId('refresh').onclick = () => refresh().catch(error => message(error.message));
-  function backfillOptions() {
-    return {replace_existing: byId('replace').checked, hide_pre_schedule: byId('hide-pre-schedule').checked,
-            season: byId('backfill-season').value ? Number(byId('backfill-season').value) : null,
-            date_order: backfillDateOrder,
-            include_completed: byId('include-completed').checked,
-            historical_artwork_only: byId('historical-mode').value === 'artwork', query: libraryQuery};
-  }
-  function setBackfillBusy(value) {
-    busy = value;
-    for (const id of ['scan', 'next', 'apply', 'apply-all', 'replace', 'hide-pre-schedule',
-      'automated-tab', 'pending-tab', 'completed-tab', 'missing-tab', 'completed-next',
-      'backfill-season', 'backfill-date-sort', 'include-completed', 'historical-mode', 'completed-sort',
-      'completed-select-all', 'completed-mode', 'completed-replace', 'completed-apply']) byId(id).disabled = value;
-    for (const choice of byId('completed-items').querySelectorAll('input')) choice.disabled = value;
-  }
   function showView(view) {
-    for (const name of ['automated', 'pending', 'completed', 'missing']) {
+    for (const name of ['automated', 'library', 'missing']) {
       byId(name + '-panel').hidden = name !== view;
       byId(name + '-tab').setAttribute('aria-pressed', String(name === view));
     }
-    byId('manual-panel').hidden = !['pending', 'completed'].includes(view);
   }
-  async function showCompleted(start) {
-    if (busy) return;
-    setBackfillBusy(true);
-    showView('completed');
-    const status = byId('completed-status');
-    status.textContent = 'Loading completed games…';
-    try {
-      const sort = completedSort();
-      const data = await request('/backfill/completed', {start, ...sort});
-      if (!csrf) return;
-      byId('completed-items').replaceChildren();
-      for (const item of data.items) {
-        const row = byId('completed-items').insertRow();
-        const select = row.insertCell();
-        select.dataset.label = 'Select';
-        const choice = document.createElement('input');
-        choice.type = 'checkbox';
-        choice.dataset.id = item.id;
-        choice.disabled = busy;
-        choice.setAttribute('aria-label', 'Select ' + item.title);
-        choice.onchange = () => {
-          if (choice.checked !== allCompletedSelected) completedSelection.add(item.id);
-          else completedSelection.delete(item.id);
-          updateCompletedSelection();
-        };
-        select.append(choice);
-        for (const [label, value] of [
-          ['Game', item.title], ['Video file', item.path],
-          sort.sort === 'game' ? ['Game date', item.date || 'Unknown'] :
-            ['Updated', new Date(item.completed_at * 1000).toLocaleString()]
-        ]) {
-          const cell = row.insertCell();
-          cell.dataset.label = label;
-          appendCellLine(cell, value);
-        }
-      }
-      byId('completed-date-header').textContent = sort.sort === 'game' ? 'Game date' : 'Updated';
-      updateCompletedSelection();
-      completedNext = data.next;
-      byId('completed-next').hidden = completedNext === null;
-      byId('completed-table').hidden = !data.items.length;
-      status.textContent = data.items.length ? '' : 'No completed backfill games yet.';
-    } catch (error) { status.textContent = error.message; }
-    finally { setBackfillBusy(false); }
+  function setLibraryBusy(value) {
+    busy = value;
+    for (const id of ['library-query', 'backfill-season', 'library-sort', 'apply-all', 'reload-library',
+      'select-library', 'select-metadata', 'select-artwork']) byId(id).disabled = value;
+    for (const control of byId('backfill').querySelectorAll('input, button')) control.disabled = value;
   }
-  function completedSort() {
-    const [sort, order] = byId('completed-sort').value.split(':');
-    return {sort, order};
-  }
-  function updateCompletedSelection() {
-    const selectAll = byId('completed-select-all');
-    selectAll.checked = allCompletedSelected;
-    selectAll.indeterminate = completedSelection.size > 0;
-    for (const choice of byId('completed-items').querySelectorAll('input')) {
-      choice.checked = allCompletedSelected !== completedSelection.has(choice.dataset.id);
-    }
-  }
-  byId('completed-select-all').onchange = event => {
-    allCompletedSelected = event.target.checked;
-    completedSelection.clear();
-    updateCompletedSelection();
-  };
-  byId('completed-sort').onchange = () => showCompleted(0);
-  byId('completed-apply').onclick = async () => {
-    if (busy) return;
-    const status = byId('completed-status');
-    if (!allCompletedSelected && !completedSelection.size) {
-      status.textContent = 'Select at least one completed game.';
-      return;
-    }
-    setBackfillBusy(true);
-    const artworkOnly = byId('completed-mode').value === 'artwork';
-    const replace = byId('completed-replace').checked;
-    const selected = new Map();
-    const changes = [];
-    const errors = [];
-    let unchanged = 0;
-    try {
-      let start = 0;
-      do {
-        const page = await request('/backfill/completed', {start});
-        for (const item of page.items) {
-          if (allCompletedSelected !== completedSelection.has(item.id) && !selected.has(item.id)) {
-            selected.set(item.id, item);
-          }
-        }
-        if (page.next !== null && page.next <= start) throw new Error('The completed list did not advance.');
-        start = page.next;
-      } while (start !== null && csrf);
-      for (const item of selected.values()) {
-        if (!csrf) return;
-        status.textContent = 'Checking game ' + (changes.length + errors.length + unchanged + 1) + ' of ' + selected.size + '…';
-        try {
-          const preview = await request('/backfill/preview', {
-            start: 0, redo_item: item.id, replace_existing: replace, artwork_only: artworkOnly
-          });
-          const proposal = preview.items[0];
-          if (proposal?.signature) changes.push({...proposal, title: item.title});
-          else if (proposal?.status === 'Pending review' || proposal?.status === 'Rename queued') {
-            errors.push(item.title + ': ' + proposal.warning);
-          } else unchanged++;
-        } catch (error) { errors.push(item.title + ': ' + error.message); }
-      }
-      if (!csrf) return;
-      const skipped = unchanged + errors.length;
-      const plannedPosters = changes.filter(item => item.poster).length;
-      const plannedBackgrounds = changes.filter(item => item.background).length;
-      const artworkSummary = plannedPosters + ' posters and ' + plannedBackgrounds + ' backgrounds proposed.';
-      status.textContent = changes.length + ' games ready. ' + skipped + ' skipped. ' + artworkSummary +
-        (errors.length ? ' ' + errors.join(' | ') : '');
-      const action = artworkOnly ? 'artwork' : 'artwork and metadata';
-      if (!changes.length || !confirm((replace ? 'Replace existing ' : 'Fill missing ') + action +
-          ' for ' + changes.length + ' completed games? ' + artworkSummary)) return;
-      let applied = 0;
-      let failed = 0;
-      let posters = 0;
-      let backgrounds = 0;
-      for (const item of changes) {
-        if (!csrf) break;
-        status.textContent = 'Updating game ' + (applied + failed + 1) + ' of ' + changes.length + '…';
-        try {
-          const result = await request('/backfill/apply', {
-            id: item.id, signature: item.signature, replace_existing: replace, redo: true, artwork_only: artworkOnly
-          });
-          if (result.status === 'updated' || result.status === 'artwork updated') applied++;
-          else { failed++; errors.push(item.title + ': ' + sentenceCase(result.status)); }
-          if (result.uploaded?.includes('poster')) posters++;
-          if (result.uploaded?.includes('background')) backgrounds++;
-        } catch (error) { failed++; errors.push(item.title + ': ' + error.message); }
-      }
-      status.textContent = 'Updated ' + applied + ' games. ' + skipped + ' skipped. ' + failed + ' failed. ' +
-        'Uploaded ' + posters + ' posters and ' + backgrounds + ' backgrounds on successful games.' +
-        (errors.length ? ' ' + errors.join(' | ') : '');
-      allCompletedSelected = false;
-      completedSelection.clear();
-      updateCompletedSelection();
-    } catch (error) { status.textContent = error.message; }
-    finally { setBackfillBusy(false); }
-  };
   byId('automated-tab').onclick = () => showView('automated');
-  byId('pending-tab').onclick = () => {
-    showView('pending');
-    loadBackfillSeasons().catch(error => message(error.message));
-    refreshRenames().catch(error => message(error.message));
+  byId('library-tab').onclick = () => {
+    showView('library');
+    if (!libraryLoaded) loadLibrary();
   };
-  async function loadBackfillSeasons() {
-    if (seasonsLoaded) return;
-    const {seasons} = await request('/backfill/seasons');
-    if (!csrf || seasonsLoaded) return;
-    for (const season of seasons) byId('backfill-season').add(new Option(String(season), String(season)));
-    seasonsLoaded = true;
-  }
-  byId('completed-tab').onclick = () => showCompleted(0);
-  byId('completed-next').onclick = () => showCompleted(completedNext);
   byId('missing-tab').onclick = () => showView('missing');
   const today = new Date();
   byId('missing-form').elements.season.value = today.getFullYear() - (today.getMonth() < 2 ? 1 : 0);
   byId('missing-form').onsubmit = async event => {
     event.preventDefault();
     if (busy) return;
-    setBackfillBusy(true);
+    setLibraryBusy(true);
     const button = event.target.querySelector('button');
     const values = new FormData(event.target);
     const status = byId('missing-status');
@@ -619,14 +438,8 @@
       status.textContent = data.items.length + ' games not found. ' + data.matched + ' matched in Plex.' +
         (data.unmatched ? ' ' + data.unmatched + ' library entries for this season could not be identified.' : '');
     } catch (error) { status.textContent = error.message; }
-    finally { button.disabled = false; setBackfillBusy(false); }
+    finally { button.disabled = false; setLibraryBusy(false); updateLibraryControls(filteredLibrary()); }
   };
-  function resetBackfill() {
-    byId('backfill').replaceChildren();
-    byId('backfill-progress').textContent = '';
-    nextPage = null;
-    for (const id of ['next', 'apply', 'apply-all', 'backfill-table']) byId(id).hidden = true;
-  }
   async function refreshRenames() {
     const {items} = await request('/backfill/renames');
     if (!csrf) return;
@@ -641,7 +454,7 @@
         skip.disabled = true;
         try {
           await request('/backfill/renames/cancel', {id: item.id});
-          await scan(0);
+          await loadLibrary();
         } catch (error) {
           message(error.message);
           skip.disabled = false;
@@ -651,79 +464,127 @@
       status.append(row);
     }
   }
-  function renderBackfill(items) {
-    byId('backfill').replaceChildren();
-    byId('backfill-table').hidden = !items.length;
-    for (const item of items) {
-      const row = byId('backfill').insertRow();
-      const select = row.insertCell();
-      select.dataset.label = 'Select';
-      const title = item.title || 'Plex item';
-      if (item.signature) {
-        const choice = document.createElement('input');
-        choice.type = 'checkbox';
-        choice.setAttribute('aria-label', 'Select ' + title);
-        choice.dataset.id = item.id;
-        choice.dataset.signature = item.signature;
-        if (item.manual_match) {
-          choice.dataset.manualMatch = item.manual_match;
-          choice.dataset.redo = String(item.redo);
-        }
-        select.append(choice);
-        row.dataset.id = item.id;
-      }
-      const changes = Object.entries(item.changes || {}).map(([key, value]) =>
-        (key.startsWith('collection[') ? 'Collection' : ({
-          title: 'Title', titleSort: 'Sort title', originallyAvailableAt: 'Release date',
-          contentRating: 'Content rating', studio: 'Studio', editionTitle: 'Edition', summary: 'Summary'
-        }[key.replace('.value', '')] || key)) + ': ' + value);
-      const proposed = [...changes, item.poster, item.background].filter(Boolean).join('\n');
-      const game = row.insertCell();
-      game.dataset.label = 'Game';
-      appendCellLine(game, title);
-      const proposal = row.insertCell();
-      proposal.dataset.label = 'Proposed changes';
-      const status = row.insertCell();
-      status.dataset.label = 'Status';
-      appendCellLine(status, item.status || (item.signature ? 'Pending backfill' : 'Pending review'));
-      const day = row.insertCell();
-      day.dataset.label = 'Game date';
-      appendCellLine(day, item.date || 'Unknown');
-      if (proposed || item.warning) {
-        const view = document.createElement('button');
-        view.textContent = proposed ? 'View changes' : 'View warning';
-        view.setAttribute('aria-label', view.textContent + ' for ' + title);
-        view.onclick = () => {
-          byId('change-title').textContent = title;
-          byId('change-text').textContent = [proposed, item.warning, row.dataset.error].filter(Boolean).join('\n\n');
-          byId('change-details').showModal();
-        };
-        proposal.append(view);
-      } else appendCellLine(proposal, 'No changes');
-      if (item.id && libraryQuery && !item.manual_match) {
-        const match = document.createElement('button');
-        match.textContent = 'Match manually';
-        match.setAttribute('aria-label', 'Match ' + title + ' manually');
-        match.onclick = () => openManualMatch(item);
-        proposal.append(match);
-      }
-    }
-  }
   function appendCellLine(cell, value) {
-    const text = document.createElement('span');
-    text.className = 'cell-line';
-    text.textContent = value;
-    text.title = value;
-    cell.append(text);
+    const line = document.createElement('span');
+    line.className = 'cell-line';
+    line.textContent = value;
+    line.title = value;
+    cell.append(line);
   }
   byId('close-changes').onclick = () => byId('change-details').close();
-  byId('library-search').onsubmit = event => {
-    event.preventDefault();
+
+  function filteredLibrary() {
+    const query = byId('library-query').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const season = Number(byId('backfill-season').value);
+    const sort = byId('library-sort').value;
+    return libraryGames.filter(game => (!season || game.seasons.includes(season)) &&
+      query.every(word => [game.title, ...game.paths].join(' ').toLowerCase().includes(word))
+    ).sort((first, second) => {
+      if (sort.startsWith('status')) {
+        return (sort === 'status-desc' ? -1 : 1) * first.status.localeCompare(second.status) ||
+          first.title.localeCompare(second.title);
+      }
+      if (!first.date || !second.date) return Number(!first.date) - Number(!second.date) || first.title.localeCompare(second.title);
+      return (sort === 'date-asc' ? 1 : -1) * first.date.localeCompare(second.date) || first.title.localeCompare(second.title);
+    });
+  }
+  function choicesFor(game) {
+    if (!gameChoices.has(game.id)) gameChoices.set(game.id, {selected: false, metadata: false, artwork: false});
+    return gameChoices.get(game.id);
+  }
+  function updateLibraryControls(items) {
+    for (const [key, id] of [['selected', 'select-library'], ['metadata', 'select-metadata'], ['artwork', 'select-artwork']]) {
+      const candidates = key === 'selected' ? items : items.filter(game => choicesFor(game).selected);
+      const count = candidates.filter(game => choicesFor(game)[key]).length;
+      const box = byId(id);
+      box.checked = Boolean(candidates.length && count === candidates.length);
+      box.indeterminate = count > 0 && count < candidates.length;
+      box.disabled = busy || !candidates.length;
+    }
+    byId('apply-all').disabled = busy || !items.some(game => {
+      const choice = choicesFor(game);
+      return choice.selected && (choice.metadata || choice.artwork);
+    });
+  }
+  function renderLibrary() {
+    const items = filteredLibrary();
+    const body = byId('backfill');
+    body.replaceChildren();
+    byId('backfill-table').hidden = !items.length;
+    for (const game of items) {
+      const row = body.insertRow();
+      const title = game.title || 'Plex item ' + game.id;
+      const choice = choicesFor(game);
+      const cells = [['Select', 'selected'], ['Game'], ['Game date'], ['Status'], ['Metadata', 'metadata'], ['Artwork', 'artwork']];
+      for (const [label, key] of cells) {
+        const cell = row.insertCell();
+        cell.dataset.label = label;
+        if (key) {
+          const input = document.createElement('input');
+          input.type = 'checkbox';
+          input.checked = choice[key];
+          input.disabled = busy;
+          input.setAttribute('aria-label', label + ' for ' + title);
+          input.onchange = () => { choice[key] = input.checked; updateLibraryControls(items); };
+          cell.append(input);
+        } else if (label === 'Game') {
+          appendCellLine(cell, title);
+          const match = document.createElement('button');
+          match.textContent = 'Match manually';
+          match.disabled = busy;
+          match.onclick = () => openManualMatch(game);
+          cell.append(match);
+        } else if (label === 'Game date') {
+          appendCellLine(cell, game.date || 'Unknown');
+        } else {
+          appendCellLine(cell, game.status);
+          if (game.result || choice.matchTitle) {
+            const detail = document.createElement('button');
+            detail.textContent = 'Details';
+            detail.onclick = () => {
+              byId('change-title').textContent = title;
+              byId('change-text').textContent = [choice.matchTitle, game.result].filter(Boolean).join('\n\n');
+              byId('change-details').showModal();
+            };
+            cell.append(detail);
+          }
+        }
+      }
+    }
+    updateLibraryControls(items);
+  }
+  for (const [key, id] of [['selected', 'select-library'], ['metadata', 'select-metadata'], ['artwork', 'select-artwork']]) {
+    byId(id).onchange = event => {
+      for (const game of filteredLibrary()) {
+        const choice = choicesFor(game);
+        if (key === 'selected' || choice.selected) choice[key] = event.target.checked;
+      }
+      renderLibrary();
+    };
+  }
+  byId('library-query').oninput = byId('backfill-season').onchange = byId('library-sort').onchange = renderLibrary;
+  byId('reload-library').onclick = () => loadLibrary();
+  async function loadLibrary() {
     if (busy) return;
-    libraryQuery = new FormData(event.target).get('query').trim();
-    resetBackfill();
-    scan(0);
-  };
+    setLibraryBusy(true);
+    const status = byId('backfill-progress');
+    status.textContent = 'Loading the NFL library…';
+    try {
+      const {items} = await request('/backfill/library');
+      if (!csrf) return;
+      libraryGames = items;
+      libraryLoaded = true;
+      const season = byId('backfill-season');
+      const selected = season.value;
+      season.length = 1;
+      const years = [...new Set(items.flatMap(game => game.seasons))].sort((a, b) => b - a);
+      for (const year of years) season.add(new Option(String(year), String(year)));
+      if (years.includes(Number(selected))) season.value = selected;
+      status.textContent = items.length + ' library games loaded.';
+      await refreshRenames();
+    } catch (error) { status.textContent = error.message; }
+    finally { setLibraryBusy(false); renderLibrary(); }
+  }
   function openManualMatch(item) {
     manualMatchItem = item.id;
     byId('manual-match-title').textContent = item.title;
@@ -749,133 +610,86 @@
   };
   byId('preview-manual-match').onclick = async () => {
     if (busy) return;
-    setBackfillBusy(true);
-    try {
-      const {items} = await request('/backfill/preview', {
-        start: 0, ...backfillOptions(), manual_item: manualMatchItem, manual_match: byId('schedule-match').value
-      });
-      if (!items[0]?.signature) {
-        byId('manual-match-status').textContent = items[0]?.warning || 'No changes proposed with the current replacement setting.';
-        return;
-      }
-      byId('manual-match-dialog').close();
-      renderBackfill(items);
-      byId('backfill').querySelector('input').checked = true;
-      nextPage = null;
-      byId('apply-all').hidden = byId('next').hidden = true;
-      byId('apply').hidden = false;
-      message('Review the proposed match before applying.');
-    } catch (error) { byId('manual-match-status').textContent = error.message; }
-    finally { setBackfillBusy(false); }
-  };
-  async function scan(start) {
-    if (busy) return;
-    setBackfillBusy(true);
-    try {
-      const data = await request('/backfill/preview', {start, ...backfillOptions()});
-      await refreshRenames();
-      if (!csrf) return;
-      renderBackfill(data.items);
-      nextPage = data.next;
-      byId('next').hidden = nextPage === null;
-      byId('apply').hidden = !data.items.some(item => item.signature);
-      byId('apply-all').hidden = false;
-      message(data.items.length ? 'Preview ready.' :
-        nextPage !== null ? 'No games match this filter on this page. Select Next page to continue.' :
-        'No games to show on this page.');
-    } catch (error) { message(error.message); }
-    finally { setBackfillBusy(false); }
-  }
-  byId('replace').onchange = byId('hide-pre-schedule').onchange = resetBackfill;
-  byId('historical-mode').onchange = byId('include-completed').onchange = () => {
-    resetBackfill();
-    scan(0);
-  };
-  byId('backfill-season').onchange = () => {
-    resetBackfill();
-    scan(0);
-  };
-  byId('backfill-date-sort').onclick = () => {
-    backfillDateOrder = backfillDateOrder === 'asc' ? 'desc' : 'asc';
-    byId('backfill-date-heading').setAttribute('aria-sort', backfillDateOrder === 'asc' ? 'ascending' : 'descending');
-    byId('backfill-date-sort').textContent = backfillDateOrder === 'asc' ? 'Game date ↑' : 'Game date ↓';
-    scan(0);
-  };
-  byId('scan').onclick = () => scan(0);
-  byId('next').onclick = () => scan(nextPage);
-  async function applyGames(items, options) {
-    let updated = 0;
-    const failures = [];
-    for (const item of items) {
-      if (!csrf) break;
-      byId('backfill-progress').textContent = 'Updating game ' + (updated + failures.length + 1) + ' of ' + items.length + '…';
-      const row = [...byId('backfill').rows].find(row => row.dataset.id === item.id);
-      try {
-        const result = await request('/backfill/apply', {
-          id: item.id, signature: item.signature, replace_existing: options.replace_existing,
-          historical_artwork_only: options.historical_artwork_only,
-          manual_match: item.manualMatch || null, redo: item.redo === 'true'
-        });
-        updated++;
-        if (row && (result.status === 'artwork updated' || byId('include-completed').checked)) {
-          row.cells[0].replaceChildren();
-          row.cells[3].replaceChildren();
-          appendCellLine(row.cells[3], result.status === 'artwork updated' ? 'Artwork updated · Pending review' : 'Completed');
-        } else if (row) row.remove();
-      } catch (error) {
-        if (row) {
-          row.cells[3].replaceChildren();
-          appendCellLine(row.cells[3], error.message);
-          row.dataset.error = error.message;
-        }
-        failures.push((item.title || 'Plex item ' + item.id) + ' — ' + error.message);
-      }
-    }
-    const attempted = updated + failures.length;
-    byId('backfill-table').hidden = !byId('backfill').rows.length;
-    byId('apply').hidden = !byId('backfill').querySelector('input');
-    byId('backfill-progress').textContent = 'Updated ' + updated + ' of ' + items.length + ' games.' +
-      (failures.length ? ' ' + failures.length + ' failed. ' + failures.join(' | ') : '') +
-      (attempted < items.length ? ' Sign in again to continue.' : '');
-  }
-  function confirmUpdates(count, options) {
-    return confirm((options.replace_existing ? 'Replace existing metadata and artwork for ' : 'Apply updates to ') +
-      count + ' Plex games?');
-  }
-  byId('apply').onclick = async () => {
-    if (busy) return;
-    const selected = [...byId('backfill').querySelectorAll('input:checked')].map(choice => ({
-      ...choice.dataset, title: choice.closest('tr').cells[1].textContent
-    }));
-    const options = backfillOptions();
-    if (!selected.length || !confirmUpdates(selected.length, options)) return;
-    setBackfillBusy(true);
-    try { await applyGames(selected, options); }
-    catch (error) { message(error.message); }
-    finally { setBackfillBusy(false); }
+    const game = libraryGames.find(item => item.id === manualMatchItem);
+    const select = byId('schedule-match');
+    if (!game || !select.value) return;
+    const choice = choicesFor(game);
+    choice.manualMatch = select.value;
+    choice.matchTitle = select.selectedOptions[0].text;
+    choice.selected = true;
+    choice.metadata = true;
+    byId('manual-match-dialog').close();
+    renderLibrary();
+    message('Match selected. Review and apply it with Apply all.');
   };
   byId('apply-all').onclick = async () => {
     if (busy) return;
-    setBackfillBusy(true);
-    const options = backfillOptions();
-    const items = new Map();
+    const selected = filteredLibrary().filter(game => {
+      const choice = choicesFor(game);
+      return choice.selected && (choice.metadata || choice.artwork);
+    });
+    if (!selected.length) return;
+    setLibraryBusy(true);
+    const status = byId('backfill-progress');
+    const planned = [];
+    let skipped = 0;
+    let updated = 0;
+    let failed = 0;
+    let posters = 0;
+    let backgrounds = 0;
     try {
-      let start = 0;
-      do {
-        byId('backfill-progress').textContent = 'Previewing the full library… ' + items.size + ' games with changes found.';
-        const page = await request('/backfill/preview', {start, ...options});
+      for (const [index, game] of selected.entries()) {
         if (!csrf) return;
-        for (const item of page.items) if (item.signature) items.set(item.id, item);
-        if (page.next !== null && page.next <= start) throw new Error('The library preview did not advance.');
-        start = page.next;
-      } while (start !== null);
-      byId('backfill-progress').textContent = items.size + ' games with proposed changes across the library.';
-      if (items.size && confirmUpdates(items.size, options)) {
-        await applyGames([...items.values()], options);
+        const choice = choicesFor(game);
+        status.textContent = 'Checking ' + (index + 1) + ' of ' + selected.length + ' selected games…';
+        const options = {replace_existing: true, artwork_only: !choice.metadata, metadata_only: !choice.artwork};
+        const target = choice.manualMatch ? {manual_match: choice.manualMatch, manual_item: game.id} : {library_item: game.id};
+        try {
+          const {items} = await request('/backfill/preview', {start: 0, ...options, ...target});
+          const item = items[0];
+          if (item?.signature) planned.push({game, item, options, choice});
+          else {
+            skipped++;
+            game.result = item?.warning || 'No changes proposed.';
+            if (item?.warning) game.status = 'Pending review';
+          }
+        } catch (error) {
+          skipped++;
+          game.status = 'Pending review';
+          game.result = error.message;
+        }
       }
-    } catch (error) {
-      byId('backfill-progress').textContent = error.message;
-    } finally { setBackfillBusy(false); }
+      const confirmations = [
+        planned.filter(({item}) => Object.keys(item.changes || {}).length).length + ' metadata updates',
+        planned.filter(({item}) => item.poster || item.background).length + ' artwork updates'
+      ].join(', ');
+      status.textContent = planned.length + ' games ready. ' + skipped + ' skipped.';
+      if (!planned.length || !confirm('Apply selected updates to ' + planned.length + ' games (' + confirmations + ')?')) return;
+      for (const {game, item, options, choice} of planned) {
+        if (!csrf) break;
+        status.textContent = 'Applying ' + (updated + failed + 1) + ' of ' + planned.length + ' games…';
+        try {
+          const result = await request('/backfill/apply', {
+            id: item.id, signature: item.signature, redo: Boolean(item.redo), manual_match: item.manual_match, ...options
+          });
+          if (!['updated', 'artwork updated'].includes(result.status)) throw new Error(sentenceCase(result.status));
+          updated++;
+          if (result.uploaded?.includes('poster')) posters++;
+          if (result.uploaded?.includes('background')) backgrounds++;
+          game.status = result.status === 'updated' ? 'Completed' : 'Artwork updated';
+          game.result = [Object.keys(item.changes || {}).length ? 'Metadata updated.' : '',
+            ...(result.uploaded || []).map(kind => sentenceCase(kind) + ' uploaded.')].filter(Boolean).join(' ') || 'Updated.';
+          gameChoices.delete(game.id);
+        } catch (error) {
+          failed++;
+          game.result = error.message;
+          game.status = 'Pending review';
+        }
+      }
+      status.textContent = 'Updated ' + updated + ' games. ' + skipped + ' skipped. ' + failed + ' failed. ' +
+        posters + ' posters and ' + backgrounds + ' backgrounds uploaded.';
+    } catch (error) { status.textContent = error.message; }
+    finally { setLibraryBusy(false); renderLibrary(); }
   };
   const artworkForm = byId('artwork-form');
   byId('load-team-collections').onclick = async event => {
@@ -978,7 +792,6 @@
         poster: artworkForm.elements.poster.valueAsNumber,
         background: artworkForm.elements.background.valueAsNumber
       });
-      resetBackfill();
       byId('artwork-status').textContent = 'Styles saved. Preview backfill again to use the new styles.';
     } catch (error) { byId('artwork-status').textContent = error.message; }
   };

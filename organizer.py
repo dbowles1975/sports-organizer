@@ -32,7 +32,7 @@ from nfl_metadata import (
 )
 
 LOG = logging.getLogger("organizer")
-VERSION = "1.6.6"
+VERSION = "1.7.0"
 VIDEOS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".webm"}
 SCHEDULE_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
 
@@ -81,7 +81,7 @@ TEAM_ROWS = [
     ("PIT", "Steelers", "Pittsburgh Steelers"),
     ("SEA", "Seahawks", "Seattle Seahawks"),
     ("SF", "49ers", "San Francisco 49ers"),
-    ("TB", "Buccaneers", "Tampa Bay Buccaneers"),
+    ("TB", "Buccaneers", "Tampa Bay Buccaneers|Bucaneers"),
     ("TEN", "Titans", "Tennessee Titans|Tennessee Oilers|Houston Oilers|Oilers"),
     ("WAS", "Commanders", "Washington Commanders|Washington Football Team|Washington Redskins|Redskins"),
 ]
@@ -542,6 +542,9 @@ class Organizer:
             id INTEGER PRIMARY KEY CHECK (id = 1), poster INTEGER NOT NULL, background INTEGER NOT NULL)""")
         self.db.execute("""CREATE TABLE IF NOT EXISTS backfill_matches (
             library TEXT NOT NULL, item TEXT NOT NULL, path TEXT NOT NULL, match_id TEXT NOT NULL,
+            PRIMARY KEY (library, item, path))""")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS backfill_artwork_history (
+            library TEXT NOT NULL, item TEXT NOT NULL, path TEXT NOT NULL,
             PRIMARY KEY (library, item, path))""")
         self.db.execute("""CREATE TABLE IF NOT EXISTS backfill_renames (
             library TEXT NOT NULL, item TEXT NOT NULL, source TEXT NOT NULL, destination TEXT NOT NULL,
@@ -1308,6 +1311,38 @@ class Organizer:
             raise ValueError("Configure Plex before checking seasons")
         return sorted({season for video in self.backfill_inventory() for season in self.backfill_seasons(video)}, reverse=True)
 
+    def backfill_library_items(self):
+        if not self.plex:
+            raise ValueError("Configure Plex before opening the NFL library")
+        rows = self.schedule_rows()
+        index = self.backfill_index(rows)
+        with self.lock:
+            completed = {(row["item"], row["path"]) for row in self.db.execute(
+                "SELECT item,path FROM backfill_history WHERE library=?", (self.backfill_library(),))}
+            artwork_updated = {(row["item"], row["path"]) for row in self.db.execute(
+                "SELECT item,path FROM backfill_artwork_history WHERE library=?", (self.backfill_library(),))}
+            legacy_paths = {path for row in self.db.execute(
+                "SELECT source,destination FROM backfill_renames WHERE library=?", (self.backfill_library(),))
+                            for path in (row["source"], row["destination"])}
+        items = []
+        for video in self.backfill_inventory():
+            key = video.get("ratingKey", "")
+            if not re.fullmatch(r"[1-9][0-9]*", key):
+                continue
+            paths = {part.get("file") for part in video.findall("Media/Part") if part.get("file")}
+            names = self.backfill_video_names(video)
+            keys = {match for name in names if (match := organized_nfl_key(name))}
+            verified = len(keys) == 1 and len(index.get(next(iter(keys)), [])) == 1
+            highlights = any("highlights" in normalized(PurePosixPath(path).stem).split() for path in paths)
+            is_completed = any((key, path) in completed for path in paths)
+            has_artwork_update = any((key, path) in artwork_updated for path in paths)
+            items.append({"id": key, "title": video.get("title", ""), "paths": sorted(paths),
+                          "seasons": sorted(self.backfill_seasons(video)), "date": self.backfill_video_date(video, index),
+                          "status": ("Pending review" if paths & legacy_paths else
+                                     "Completed" if is_completed else "Artwork updated" if has_artwork_update else
+                                     "Pending backfill" if verified or highlights else "Pending review")})
+        return items
+
     def backfill_video_date(self, video, index):
         keys = {key for name in self.backfill_video_names(video) if (key := organized_nfl_key(name))}
         if len(keys) == 1:
@@ -1319,7 +1354,8 @@ class Organizer:
 
     def backfill_preview(self, start, replace_existing=False, hide_pre_schedule=False, rename_files=False, redo_item=None,
                          season=None, date_order="", include_completed=False, historical_artwork_only=False,
-                         artwork_only=False, query="", manual_item=None, manual_match=None):
+                         artwork_only=False, query="", manual_item=None, manual_match=None, library_item=None,
+                         metadata_only=False):
         if not self.plex:
             raise ValueError("Configure Plex before scanning the NFL library")
         if type(start) is not int or start < 0:
@@ -1338,6 +1374,10 @@ class Organizer:
             raise ValueError("Invalid backfill view setting")
         if not isinstance(query, str) or len(query) > 200:
             raise ValueError("Invalid library search query")
+        if type(metadata_only) is not bool or (metadata_only and artwork_only):
+            raise ValueError("Choose metadata, artwork, or both")
+        if library_item is not None and (redo_item is not None or manual_item is not None or not isinstance(library_item, str)):
+            raise ValueError("Choose one Plex library item")
         if (manual_item is None) != (manual_match is None) or (manual_item is not None and redo_item is not None):
             raise ValueError("Choose a Plex item and a schedule match")
         if manual_item is not None and (not isinstance(manual_item, str) or not isinstance(manual_match, str)):
@@ -1345,9 +1385,9 @@ class Organizer:
         rows = self.schedule_rows()
         index = self.backfill_index(rows)
         redo = redo_item is not None
-        target = manual_item if manual_item is not None else redo_item
-        if type(artwork_only) is not bool or (artwork_only and not redo):
-            raise ValueError("Artwork-only redo requires a completed game")
+        target = library_item if library_item is not None else manual_item if manual_item is not None else redo_item
+        if type(artwork_only) is not bool or (artwork_only and target is None):
+            raise ValueError("Artwork only requires a selected game")
         if target is not None:
             details = self.plex.game_details(target)
             if details.get("librarySectionID") != self.plex.section.rsplit("/", 1)[-1]:
@@ -1392,8 +1432,14 @@ class Organizer:
                 path, changes, artwork, warning = self.backfill_plan(
                     details, rows, index, replace_existing, hide_pre_schedule and not redo, historical_artwork_only,
                     artwork_only, manual_match)
+                if metadata_only:
+                    artwork = None
                 poster_action = "Replace" if details.get("thumb") else "Add"
                 background_action = "Replace" if details.get("art") else "Add"
+                if manual_match is not None and not (artwork and "poster" in artwork["images"]):
+                    poster_note = ("Set GAME_THUMBS_URL to add a poster." if not self.game_thumbs else
+                                   "No poster proposed. Enable replacement to update an existing or locked Plex poster.")
+                    warning = " ".join(filter(None, (warning, poster_note)))
                 items.append({"id": key, "title": video.get("title"), "path": path,
                               "manual_match": manual_match, "redo": redo,
                               "date": self.backfill_video_date(details, index),
@@ -1420,15 +1466,15 @@ class Organizer:
         return {"items": items, "next": following if videos and following < total else None}
 
     def backfill_apply(self, key, signature, replace_existing=False, rename_files=False, redo=False,
-                       historical_artwork_only=False, artwork_only=False, manual_match=None):
+                       historical_artwork_only=False, artwork_only=False, manual_match=None, metadata_only=False):
         if self.c.dry_run or not self.plex:
             raise ValueError("Applying changes requires DRY_RUN=false and configured Plex")
         if any(type(value) is not bool for value in (replace_existing, rename_files, redo, historical_artwork_only, artwork_only)):
             raise ValueError("Invalid backfill setting")
         if rename_files:
             raise ValueError("Backfill no longer renames videos or folders")
-        if artwork_only and not redo:
-            raise ValueError("Artwork-only redo requires a completed game")
+        if type(metadata_only) is not bool or (metadata_only and artwork_only):
+            raise ValueError("Choose metadata, artwork, or both")
         if manual_match is not None and not isinstance(manual_match, str):
             raise ValueError("Invalid manual match")
         with self.backfill_lock:
@@ -1447,12 +1493,19 @@ class Organizer:
             path, changes, artwork, _ = self.backfill_plan(
                 details, rows, self.backfill_index(rows), replace_existing,
                 historical_artwork_only=historical_artwork_only, artwork_only=artwork_only, manual_match=manual_match)
+            if metadata_only:
+                artwork = None
             expected = self.backfill_signature(key, path, changes, artwork, details, replace_existing,
                                                completed if redo else False, manual_match)
             if not hmac.compare_digest(signature, expected):
                 raise ValueError("Plex details changed. Preview this item again before applying.")
             uploaded = self.apply_backfill_metadata(key, changes, artwork)
             if artwork and artwork.get("only") and not completed:
+                if uploaded:
+                    with self.lock:
+                        self.db.execute("INSERT OR IGNORE INTO backfill_artwork_history VALUES(?,?,?)",
+                                        (self.backfill_library(), key, path))
+                        self.db.commit()
                 return {"id": key, "status": "artwork updated", "uploaded": uploaded}
             with self.lock:
                 if manual_match is not None:
@@ -1674,6 +1727,7 @@ def handler_for(service):
                 ui_path = path in {"/health", "/jobs", "/preview", "/backfill/preview", "/backfill/apply", "/backfill/completed",
                                    "/library/missing", "/artwork/styles", "/backfill/renames", "/backfill/seasons",
                                    "/backfill/renames/cancel", "/backfill/matches", "/artwork/team-collections",
+                                   "/backfill/library",
                                    "/dashboard/logout"} or artwork_preview or re.fullmatch(r"/jobs/\d+(?:/retry(?:-metadata)?)?", path)
                 if not bearer and not (session_key and ui_path):
                     self.respond(401, {"error": "Sign in to the dashboard or supply a bearer token"})
@@ -1686,6 +1740,9 @@ def handler_for(service):
                     self.respond(200, {"signed_out": True}, auth.logout(session_key))
                     return
                 if self.command == "GET":
+                    if path == "/backfill/library":
+                        self.respond(200, {"items": service.backfill_library_items()})
+                        return
                     if path == "/artwork/styles":
                         self.respond(200, {**service.artwork_styles(), "available": bool(service.game_thumbs)})
                         return
@@ -1743,14 +1800,15 @@ def handler_for(service):
                                                                  body.get("redo_item"), body.get("season"),
                                                                  body.get("date_order", ""), body.get("include_completed", False),
                                                                  body.get("historical_artwork_only", False), body.get("artwork_only", False),
-                                                                 body.get("query", ""), body.get("manual_item"), body.get("manual_match")))
+                                                                 body.get("query", ""), body.get("manual_item"), body.get("manual_match"),
+                                                                 body.get("library_item"), body.get("metadata_only", False)))
                         return
                     if path == "/backfill/apply":
                         self.respond(200, service.backfill_apply(body["id"], body["signature"],
                                                                body.get("replace_existing", False), body.get("rename_files", False),
                                                                body.get("redo", False),
                                                                body.get("historical_artwork_only", False), body.get("artwork_only", False),
-                                                               body.get("manual_match")))
+                                                               body.get("manual_match"), body.get("metadata_only", False)))
                         return
                     if path == "/backfill/completed":
                         self.respond(200, service.backfill_completed(body.get("start", 0), body.get("sort", "updated"),

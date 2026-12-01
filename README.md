@@ -4,7 +4,7 @@
 
 Organize completed NFL and UFC video copies into consistently named event folders on a NAS. Accepts Sportarr completion webhooks, offers polling, exposes an authenticated JSON API, and sends Pushover notifications after successful moves.
 
-**Source version: 1.6.6.** Includes a web dashboard and Plex backfill for existing NFL games.
+**Source version: 1.7.0.** Includes a web dashboard and Plex backfill for existing NFL games.
 
 ## Folder routes and naming
 
@@ -111,10 +111,10 @@ Health and startup logs identify the image version. Existing completed files are
 Build on the Docker host from this directory:
 
 ```sh
-docker build -t sports-organizer:1.6.6-local .
+docker build -t sports-organizer:1.7.0-local .
 ```
 
-In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.6.6-local`
+In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.7.0-local`
 (or replace the current image value if it is literal). Add the following environment
 entries to the service if deploying from an older stack definition. Keep the current
 mounts, network, and data directory. Disable the option to pull the image when
@@ -217,28 +217,21 @@ HTTPS and sign in with the configured username and password. Dashboard sessions
 expire after eight hours or a container restart. API clients and Sportarr
 webhooks continue to authenticate with `API_TOKEN`.
 
-To update existing NFL games, select **Preview library**. The preview is
-read-only and matches the video filename to the NFL schedule. Select the games
-you want and click **Apply selected**. Backfill fills missing Edition and
-Summary fields, can upgrade the old generated summary, adds missing Collections,
-and can add Game Thumbs artwork if Plex reports none. Enable **Replace existing
-Plex metadata and artwork** before previewing to explicitly opt in to replacing
-existing values and artwork for selected games. Existing collections and video
-files are preserved in both modes. Backfill can also match Chiefs preseason
-games, historical Chiefs regular-season games with unique Wikipedia game
-details, and the 1962 AFL Championship.
-Other games outside the schedule's coverage need a verified historical source.
-Applying changes requires
-`DRY_RUN=false`. If a Plex item changes after preview, preview it again.
-In **Completed backfill**, sort by game date or last update and select individual
-games or **Select all completed games** across pages. Use **Artwork only** and
-enable replacement to apply a new style without changing metadata or file paths.
-The dashboard checks the selected items and asks for confirmation before writing
-to Plex.
+The **NFL library** view shows pending and completed games in one scrollable
+table. Filter by season or search, then sort by game date or status. Select the
+games and check **Metadata**, **Artwork**, or both for each. The bulk controls
+apply to selected games in the current filter. **Apply all** checks those games,
+shows the proposed update counts, and asks for confirmation. Checking a type
+allows replacement of that type, including for completed games. Existing
+collections and video files are preserved. Applying changes requires
+`DRY_RUN=false`.
+
+Metadata requires a verified schedule or Wikipedia match. Artwork alone can
+use recognizable team names for older games without a verified date.
 
 Use **Find a game** to search Plex titles and filenames. Select **Match
-manually** on a result to choose a game from the NFL schedule, preview the
-changes, and save the match by applying them. Items named with **Highlights**
+manually** on a result to choose a game from the NFL schedule and save the
+match with **Apply all**. Items named with **Highlights**
 use the Chiefs logo as their poster. In **Team and QB collection posters**,
 choose a recognized NFL team or Chiefs starting-QB collection and confirm
 before replacing its poster. QB collections use the Chiefs logo.
