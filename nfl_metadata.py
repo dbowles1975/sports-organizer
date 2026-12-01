@@ -8,7 +8,10 @@ import xml.etree.ElementTree as ET
 from datetime import date
 from functools import lru_cache
 from html.parser import HTMLParser
+from io import BytesIO
 from pathlib import PurePosixPath
+
+from PIL import Image, ImageOps
 
 
 class SeasonGameDetails(HTMLParser):
@@ -204,6 +207,18 @@ def fetch_matchup_image(base, away, home, name, style):
 
 def fetch_team_logo(base, team):
     return fetch_game_thumbs_image(base + "/nfl/" + urllib.parse.quote(team, safe="") + "/logo", "team logo")
+
+
+def collection_poster(logo_data, path):
+    with Image.open(BytesIO(logo_data)) as source:
+        logo = source.convert("RGBA")
+    bounds = logo.getbbox()
+    if bounds is None:
+        raise ValueError("Game Thumbs returned an empty collection logo")
+    logo = ImageOps.contain(logo.crop(bounds), (480, 600), Image.Resampling.LANCZOS)
+    poster = Image.new("RGBA", (600, 900), "#252a32")
+    poster.alpha_composite(logo, ((poster.width - logo.width) // 2, (poster.height - logo.height) // 2))
+    poster.convert("RGB").save(path)
 
 
 def fetch_game_thumbs_image(url, name):

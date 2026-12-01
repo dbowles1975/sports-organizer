@@ -642,12 +642,22 @@
         if (!csrf) return;
         const choice = choicesFor(game);
         status.textContent = 'Checking ' + (index + 1) + ' of ' + selected.length + ' selected games…';
-        const options = {replace_existing: true, artwork_only: !choice.metadata, metadata_only: !choice.artwork};
+        let options = {replace_existing: true, artwork_only: !choice.metadata, metadata_only: !choice.artwork};
         const target = choice.manualMatch ? {manual_match: choice.manualMatch, manual_item: game.id} : {library_item: game.id};
         try {
-          const {items} = await request('/backfill/preview', {start: 0, ...options, ...target});
-          const item = items[0];
-          if (item?.signature) planned.push({game, item, options, choice});
+          const preview = await request('/backfill/preview', {start: 0, ...options, ...target});
+          let item = preview.items[0];
+          let metadataWarning = '';
+          if (!item?.signature && choice.metadata && choice.artwork && !choice.manualMatch) {
+            const artworkOptions = {...options, artwork_only: true};
+            const artworkPreview = await request('/backfill/preview', {start: 0, ...artworkOptions, ...target});
+            if (artworkPreview.items[0]?.signature) {
+              metadataWarning = item?.warning || 'No metadata changes proposed.';
+              item = artworkPreview.items[0];
+              options = artworkOptions;
+            }
+          }
+          if (item?.signature) planned.push({game, item, options, metadataWarning});
           else {
             skipped++;
             game.result = item?.warning || 'No changes proposed.';
@@ -661,11 +671,12 @@
       }
       const confirmations = [
         planned.filter(({item}) => Object.keys(item.changes || {}).length).length + ' metadata updates',
-        planned.filter(({item}) => item.poster || item.background).length + ' artwork updates'
+        planned.filter(({item}) => item.poster || item.background).length + ' artwork updates',
+        planned.filter(({item}) => item.manual_match).length + ' manual matches'
       ].join(', ');
       status.textContent = planned.length + ' games ready. ' + skipped + ' skipped.';
       if (!planned.length || !confirm('Apply selected updates to ' + planned.length + ' games (' + confirmations + ')?')) return;
-      for (const {game, item, options, choice} of planned) {
+      for (const {game, item, options, metadataWarning} of planned) {
         if (!csrf) break;
         status.textContent = 'Applying ' + (updated + failed + 1) + ' of ' + planned.length + ' games…';
         try {
@@ -677,8 +688,9 @@
           if (result.uploaded?.includes('poster')) posters++;
           if (result.uploaded?.includes('background')) backgrounds++;
           game.status = result.status === 'updated' ? 'Completed' : 'Artwork updated';
-          game.result = [Object.keys(item.changes || {}).length ? 'Metadata updated.' : '',
-            ...(result.uploaded || []).map(kind => sentenceCase(kind) + ' uploaded.')].filter(Boolean).join(' ') || 'Updated.';
+          game.result = [item.manual_match && !options.artwork_only ? 'Match saved.' : '',
+            Object.keys(item.changes || {}).length ? 'Metadata updated.' : '',
+            ...(result.uploaded || []).map(kind => sentenceCase(kind) + ' uploaded.'), metadataWarning].filter(Boolean).join(' ') || 'Updated.';
           gameChoices.delete(game.id);
         } catch (error) {
           failed++;

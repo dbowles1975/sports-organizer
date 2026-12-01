@@ -4,6 +4,8 @@ LABEL org.opencontainers.image.title="Sports Organizer" \
       org.opencontainers.image.description="Organize NFL and UFC videos with Sportarr webhooks and Pushover notifications"
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
+COPY requirements.txt /app/
+RUN python -m pip install --no-cache-dir -r requirements.txt
 COPY organizer.py nfl_metadata.py dashboard_auth.py dashboard.html /app/
 COPY assets/logo.png assets/pushover-icon-128.png /app/assets/
 RUN mkdir -p /data && chown 500:100 /data

@@ -1,4 +1,10 @@
-# Sports Organizer 1.7.0
+# Sports Organizer 1.7.1
+
+- Generates game posters and backgrounds from team names in Plex titles, filenames, or folders when a schedule match is unavailable.
+- Finds Washington games under historical team names and saves manual matches when Plex metadata is already current.
+- Centers full team and Chiefs quarterback collection logos on padded portrait posters.
+
+## Sports Organizer 1.7.0
 
 - Combines pending and completed NFL games into one searchable, sortable library table.
 - Lets selected games receive independent metadata and artwork updates, including games already completed.

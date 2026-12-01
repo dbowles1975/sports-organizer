@@ -3,9 +3,12 @@ import tempfile
 import time
 import unittest
 from contextlib import closing
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock, patch
 from xml.etree import ElementTree as ET
+
+from PIL import Image
 
 from nfl_metadata import Plex, SeasonGameDetails, background_for, chiefs_game_details, chiefs_preseason_details, poster_for
 from organizer import Config, Organizer, handler_for, nfl_preview, organized_nfl_key, wikipedia_backfill_game
@@ -50,6 +53,29 @@ class MetadataTests(unittest.TestCase):
                 service.plex.upload_background.assert_called_once()
                 service.plex.apply_game_changes.assert_called_once()
 
+    def test_artwork_uses_unmatched_plex_title_without_loading_schedule(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = Config(root / "data", {"nfl": (root, root)}, "x" * 24,
+                            dry_run=False, game_thumbs_url="http://game-thumbs")
+            with closing(Organizer(config)) as service:
+                service.plex = Plex("http://plex:32400", "secret", "23")
+                video = ET.fromstring(
+                    '<Video ratingKey="5" librarySectionID="23" title="Preseason: Redskins vs. Chiefs"><Media>'
+                    '<Part file="/nfl/Old Games/game.mkv"/></Media></Video>')
+                service.plex.game_details = Mock(return_value=video)
+                service.plex.upload_poster = Mock()
+                service.plex.upload_background = Mock()
+                service.plex.apply_game_changes = Mock()
+                service.schedule_rows = Mock(side_effect=AssertionError("Artwork should not load the schedule"))
+                with patch("organizer.poster_for") as poster, patch("organizer.background_for"):
+                    item = service.backfill_preview(0, library_item="5", artwork_only=True)["items"][0]
+                    self.assertEqual(item["changes"], {})
+                    result = service.backfill_apply("5", item["signature"], artwork_only=True)
+                    self.assertEqual(result["uploaded"], ["poster", "background"])
+                    self.assertEqual(poster.call_args.args[2:], ("Commanders", "Chiefs"))
+                service.plex.apply_game_changes.assert_not_called()
+
     def test_backfill_accepts_existing_buccaneers_misspelling(self):
         self.assertEqual(organized_nfl_key("2012 - Week 06 - Chiefs at Bucaneers"),
                          ("2012", "week 6", "KC", "TB"))
@@ -64,14 +90,32 @@ class MetadataTests(unittest.TestCase):
                 service.plex.videos_page = Mock(return_value=([video], 1))
                 service.plex.game_details = Mock(return_value=video)
                 service.plex.apply_game_changes = Mock()
-                service.schedule_rows = Mock(return_value=[dict(game(week="9"), home_qb_name="Patrick Mahomes")])
+                service.schedule_rows = Mock(return_value=[dict(game(week="9"), away_team="WAS",
+                                                                home_qb_name="Patrick Mahomes")])
                 with patch("organizer.chiefs_game_details", return_value={}):
                     review = service.backfill_preview(0, query="unknown clip")["items"][0]
                     self.assertEqual((review["id"], review["status"]), ("9", "Pending review"))
-                    match = service.search_schedule_matches("Jets Chiefs")[0]["id"]
+                    match = service.search_schedule_matches("Redskins Chiefs")[0]["id"]
+                    self.assertEqual(service.search_schedule_matches("Commanders Chiefs")[0]["id"], match)
+                    item = service.backfill_preview(0, manual_item="9", manual_match=match,
+                                                    replace_existing=True)["items"][0]
+                    self.assertEqual(item["changes"]["editionTitle.value"], "Week 09 - Commanders at Chiefs")
+                    for name, value in item["changes"].items():
+                        if name.endswith(".value"):
+                            video.set(name.removesuffix(".value"), value)
+                        elif name.startswith("collection["):
+                            ET.SubElement(video, "Collection", tag=value)
+                    item = service.backfill_preview(0, manual_item="9", manual_match=match,
+                                                    replace_existing=True, metadata_only=True)["items"][0]
+                    self.assertEqual(item["changes"], {})
+                    self.assertTrue(item["signature"])
+                    service.backfill_apply("9", item["signature"], manual_match=match,
+                                           replace_existing=True, metadata_only=True)
+                    item = service.backfill_preview(0, redo_item="9", replace_existing=True)["items"][0]
+                    self.assertEqual(item["status"], "Up to date")
+                    video.attrib.pop("editionTitle")
                     item = service.backfill_preview(0, manual_item="9", manual_match=match)["items"][0]
-                    self.assertEqual(item["changes"]["editionTitle.value"], "Week 09 - Jets at Chiefs")
-                    service.backfill_apply("9", item["signature"], manual_match=match)
+                    self.assertTrue(item["signature"])
                     self.assertTrue(service.backfill_preview(0, redo_item="9")["items"][0]["signature"])
 
     def test_highlights_and_team_collection_use_team_logos(self):
@@ -93,7 +137,14 @@ class MetadataTests(unittest.TestCase):
                     ET.fromstring('<Directory ratingKey="12" title="Other collection"/>'),
                 ])
                 service.schedule_rows = Mock(return_value=[dict(game(), home_qb_name="Patrick Mahomes")])
-                with patch("organizer.fetch_team_logo", return_value=(b"image", ".png")) as logo:
+                logo_data = BytesIO()
+                Image.new("RGBA", (100, 50), "red").save(logo_data, format="PNG")
+                posters = {}
+                def capture_poster(key, path):
+                    with Image.open(path) as image:
+                        posters[key] = image.copy()
+                service.plex.upload_poster.side_effect = capture_poster
+                with patch("organizer.fetch_team_logo", return_value=(logo_data.getvalue(), ".png")) as logo:
                     item = service.backfill_preview(0)["items"][0]
                     self.assertIn("Chiefs logo", item["poster"])
                     self.assertEqual(item["changes"], {})
@@ -105,6 +156,11 @@ class MetadataTests(unittest.TestCase):
                     self.assertEqual([call.args[1] for call in logo.call_args_list], ["Chiefs", "Falcons", "Chiefs"])
                 service.plex.apply_game_changes.assert_not_called()
                 self.assertEqual([call.args[0] for call in service.plex.upload_poster.call_args_list], ["9", "10", "11"])
+                for key in ("10", "11"):
+                    poster = posters[key]
+                    self.assertEqual(poster.size, (600, 900))
+                    self.assertEqual(poster.getpixel((59, 450)), poster.getpixel((540, 450)))
+                    self.assertEqual(poster.crop((60, 330, 540, 570)).getextrema(), ((255, 255), (0, 0), (0, 0)))
 
     def test_super_bowl_matches_edition_suffix_roman_number_and_reversed_teams(self):
         expected = organized_nfl_key("2019 - Super Bowl 54 - 49ers at Chiefs")

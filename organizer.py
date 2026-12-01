@@ -27,12 +27,13 @@ from pathlib import Path, PurePosixPath
 from dashboard_auth import DashboardAuth
 from nfl_metadata import (
     DEFAULT_BACKGROUND_STYLE, DEFAULT_POSTER_STYLE, Plex, afl_1962_details, background_for, base_url,
-    chiefs_game_details, chiefs_preseason_details, chiefs_season_details, fetch_matchup_image, fetch_team_logo,
+    chiefs_game_details, chiefs_preseason_details, chiefs_season_details, collection_poster,
+    fetch_matchup_image, fetch_team_logo,
     poster_for, validate_artwork_style,
 )
 
 LOG = logging.getLogger("organizer")
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 VIDEOS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".webm"}
 SCHEDULE_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
 
@@ -83,7 +84,7 @@ TEAM_ROWS = [
     ("SF", "49ers", "San Francisco 49ers"),
     ("TB", "Buccaneers", "Tampa Bay Buccaneers|Bucaneers"),
     ("TEN", "Titans", "Tennessee Titans|Tennessee Oilers|Houston Oilers|Oilers"),
-    ("WAS", "Commanders", "Washington Commanders|Washington Football Team|Washington Redskins|Redskins"),
+    ("WAS", "Commanders", "Washington Commanders|Washington Football Team|Washington Redskins|Redskins|Washington|WSH"),
 ]
 TEAMS = {}
 SHORT = {}
@@ -115,7 +116,18 @@ def nfl_parts(filename):
         raise ValueError("NFL filename must include one game date (YYYY-MM-DD) and both teams; Sportarr episode numbers are not weeks")
     # Dates and Sportarr's season/episode codes may appear before or after the
     # event title. Strip dates, then match complete team aliases beside vs/at.
-    words = normalized(re.sub(date_pattern, " ", stem))
+    pairs = nfl_matchup_pairs(re.sub(date_pattern, " ", stem), is_sportarr_filename(filename))
+    if len(pairs) != 1:
+        raise ValueError("NFL filename must contain one recognizable two-team matchup")
+    away, home = pairs.pop()
+    if away == home:
+        raise ValueError("NFL away and home teams must differ")
+    return dates.pop(), away, home
+
+
+def nfl_matchup_pairs(name, sportarr=False):
+    name = re.sub(r"\s*\{edition-[^{}]+\}\s*$", "", name, flags=re.I)
+    words = normalized(name.replace("@", " at "))
     pairs = set()
     for separator in re.finditer(r"\s+(?:vs|at)\s+", words):
         left, right = words[:separator.start()], words[separator.end():]
@@ -123,17 +135,11 @@ def nfl_parts(filename):
         home = [key for key in TEAMS if right == key or right.startswith(key + " ")]
         if away and home:
             first, second = TEAMS[max(away, key=len)], TEAMS[max(home, key=len)]
-            # Sportarr event titles are Home vs Away. Explicit 'at' and
-            # original release names remain Away at/vs Home.
-            if is_sportarr_filename(filename) and separator.group().strip() == "vs":
+            # Sportarr uses Home vs Away. Preserve the order of other matchups.
+            if sportarr and separator.group().strip() == "vs":
                 first, second = second, first
             pairs.add((first, second))
-    if len(pairs) != 1:
-        raise ValueError("NFL filename must contain one recognizable two-team matchup")
-    away, home = pairs.pop()
-    if away == home:
-        raise ValueError("NFL away and home teams must differ")
-    return dates.pop(), away, home
+    return pairs
 
 
 def nfl_game(filename, rows):
@@ -1040,7 +1046,7 @@ class Organizer:
             if covers and "poster" in covers["images"]:
                 artwork = {"images": ["poster"], "logo": "Chiefs", "only": True}
             return str(path), {}, artwork, "Highlights use the Chiefs logo. Game metadata is unchanged."
-        if manual_match is None and details.get("ratingKey"):
+        if not artwork_only and manual_match is None and details.get("ratingKey"):
             with self.lock:
                 stored = self.db.execute("SELECT match_id FROM backfill_matches WHERE library=? AND item=? AND path=?",
                                          (self.backfill_library(), details.get("ratingKey"), str(path))).fetchone()
@@ -1054,16 +1060,27 @@ class Organizer:
             forced_row = matches[0]
         names = [path.stem, path.parent.name]
         years = [int(match[1]) for name in names if (match := re.match(r"^(?:NFL[ ._-]+)?([0-9]{4})\b", name, re.I))]
-        predates = years and max(years) < min(int(row["season"]) for row in rows)
-        if predates and hide_pre_schedule and manual_match is None:
+        predates = years and rows and max(years) < min(int(row["season"]) for row in rows)
+        if predates and hide_pre_schedule and manual_match is None and not artwork_only:
             raise GamePredatesSchedule("This game predates the available NFL schedule and needs a verified historical match")
         keys = {key for name in names if (key := organized_nfl_key(name)) is not None}
-        if len(keys) > 1 and manual_match is None:
+        if len(keys) > 1 and manual_match is None and not artwork_only:
             raise ValueError("The organized file or folder name does not identify one consistent NFL game")
         if artwork_only or (manual_match is None and predates and historical_artwork_only):
             key = next(iter(keys), None)
             if forced_row is not None:
                 teams = [SHORT[team(forced_row[side])] for side in ("away_team", "home_team")]
+            elif artwork_only:
+                artwork_names = [*names, details.get("title") or ""]
+                if any(normalized(name) in AFL_1962_NAMES for name in artwork_names):
+                    teams = ["Chiefs", "Titans"]
+                else:
+                    pairs = {pair for name in artwork_names
+                             for pair in nfl_matchup_pairs(name, is_sportarr_filename(name))
+                             if pair[0] != pair[1]}
+                    if len(pairs) != 1:
+                        raise ValueError("Artwork needs one consistent matchup in the Plex title, video file, or folder")
+                    teams = [SHORT[code] for code in pairs.pop()]
             elif key and key[2] != key[3]:
                 matches = index.get(key, [])
                 codes = key[2:] if len(matches) != 1 else (team(matches[0]["away_team"]), team(matches[0]["home_team"]))
@@ -1074,10 +1091,7 @@ class Organizer:
                 _, away, home = nfl_game(path.name, rows)
                 teams = [SHORT[away], SHORT[home]]
             else:
-                verified = wikipedia_backfill_game(names) if artwork_only else None
-                if not verified or not verified[-1]:
-                    raise ValueError("Artwork only requires two recognizable teams in the file or folder name")
-                teams = verified[-1]
+                raise ValueError("Artwork needs two recognizable teams in the file or folder name")
             artwork = self.backfill_artwork(details, teams, replace_existing)
             if artwork:
                 artwork["only"] = True
@@ -1154,7 +1168,9 @@ class Organizer:
                 title = nfl_game_title(row, team(row["away_team"]), team(row["home_team"]))
             except ValueError:
                 continue
-            searchable = normalized(f"{title} {row['gameday']}")
+            codes = {team(row["away_team"]), team(row["home_team"])}
+            aliases = " ".join(alias for alias, code in TEAMS.items() if code in codes)
+            searchable = normalized(f"{title} {row['gameday']} {aliases}")
             if all(word in searchable for word in words):
                 matches.append({"id": self.schedule_match_id(row), "title": title, "date": row["gameday"]})
         return sorted(matches, key=lambda match: match["date"], reverse=True)[:30]
@@ -1192,10 +1208,10 @@ class Organizer:
         if len(matches) != 1:
             raise ValueError("This item is not a recognized team or Chiefs QB collection in the configured NFL library")
         try:
-            data, suffix = fetch_team_logo(self.game_thumbs, matches[0]["team"])
+            data, _ = fetch_team_logo(self.game_thumbs, matches[0]["team"])
             with tempfile.TemporaryDirectory() as folder:
-                image = Path(folder) / ("logo" + suffix)
-                image.write_bytes(data)
+                image = Path(folder) / "collection.png"
+                collection_poster(data, image)
                 self.plex.upload_poster(key, image)
         except OSError as exc:
             raise ValueError("Collection logo: " + self.error_text(exc)) from None
@@ -1382,7 +1398,7 @@ class Organizer:
             raise ValueError("Choose a Plex item and a schedule match")
         if manual_item is not None and (not isinstance(manual_item, str) or not isinstance(manual_match, str)):
             raise ValueError("Invalid manual match")
-        rows = self.schedule_rows()
+        rows = [] if artwork_only and manual_match is None else self.schedule_rows()
         index = self.backfill_index(rows)
         redo = redo_item is not None
         target = library_item if library_item is not None else manual_item if manual_item is not None else redo_item
@@ -1419,8 +1435,8 @@ class Organizer:
                 if existing_rename:
                     items.append({"id": key, "title": video.get("title"), "date": self.backfill_video_date(details, index),
                                   "status": "Pending review",
-                                  "warning": existing_rename["error"] or
-                                  "Legacy rename stopped. Clear it to continue backfill."})
+                                  "warning": "Choose Continue without rename below the table before applying updates. " +
+                                  (existing_rename["error"] or "Legacy rename stopped.")})
                     continue
                 if not redo and self.backfill_was_completed(key, details):
                     if include_completed:
@@ -1436,7 +1452,8 @@ class Organizer:
                     artwork = None
                 poster_action = "Replace" if details.get("thumb") else "Add"
                 background_action = "Replace" if details.get("art") else "Add"
-                if manual_match is not None and not (artwork and "poster" in artwork["images"]):
+                save_match = manual_match is not None and not artwork_only
+                if manual_match is not None and not metadata_only and not (artwork and "poster" in artwork["images"]):
                     poster_note = ("Set GAME_THUMBS_URL to add a poster." if not self.game_thumbs else
                                    "No poster proposed. Enable replacement to update an existing or locked Plex poster.")
                     warning = " ".join(filter(None, (warning, poster_note)))
@@ -1444,7 +1461,7 @@ class Organizer:
                               "manual_match": manual_match, "redo": redo,
                               "date": self.backfill_video_date(details, index),
                               "status": ("Artwork only" if artwork and artwork.get("only") else
-                                         "Pending backfill" if changes or artwork else
+                                         "Pending backfill" if changes or artwork or save_match else
                                          "Pending review" if warning else "Up to date"),
                               "changes": {name: value for name, value in changes.items() if not name.endswith(".locked")},
                               "poster": (f"{poster_action} Game Thumbs Chiefs logo as poster" if artwork.get("logo") else
@@ -1455,7 +1472,7 @@ class Organizer:
                               "warning": warning,
                               "signature": self.backfill_signature(key, path, changes, artwork, details, replace_existing,
                                                                    completed_at if redo else False, manual_match)
-                              if changes or artwork else None})
+                              if changes or artwork or save_match else None})
             except (ValueError, OSError) as exc:
                 if hide_pre_schedule and isinstance(exc, GamePredatesSchedule):
                     continue
@@ -1489,7 +1506,7 @@ class Organizer:
                 return {"id": key, "status": "already completed"}
             if self.rename_record(key, details):
                 raise ValueError("Clear the legacy rename before applying backfill")
-            rows = self.schedule_rows()
+            rows = [] if artwork_only and manual_match is None else self.schedule_rows()
             path, changes, artwork, _ = self.backfill_plan(
                 details, rows, self.backfill_index(rows), replace_existing,
                 historical_artwork_only=historical_artwork_only, artwork_only=artwork_only, manual_match=manual_match)
@@ -1500,7 +1517,7 @@ class Organizer:
             if not hmac.compare_digest(signature, expected):
                 raise ValueError("Plex details changed. Preview this item again before applying.")
             uploaded = self.apply_backfill_metadata(key, changes, artwork)
-            if artwork and artwork.get("only") and not completed:
+            if artwork and artwork.get("only"):
                 if uploaded:
                     with self.lock:
                         self.db.execute("INSERT OR IGNORE INTO backfill_artwork_history VALUES(?,?,?)",
