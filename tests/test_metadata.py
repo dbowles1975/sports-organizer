@@ -36,10 +36,12 @@ class MetadataTests(unittest.TestCase):
                     game(day="2022-01-30", season="2021", kind="CON", away="CIN", home="KC"),
                     home_qb_name="Patrick Mahomes")])
                 self.assertEqual(service.backfill_library_items()[0]["status"], "Pending backfill")
-                with patch("organizer.poster_for"), patch("organizer.background_for"):
+                with patch("organizer.poster_for") as poster, patch("organizer.background_for") as background:
                     art = service.backfill_preview(0, library_item="5", artwork_only=True)["items"][0]
                     self.assertEqual(art["changes"], {})
                     service.backfill_apply("5", art["signature"], artwork_only=True)
+                    self.assertEqual(poster.call_args.kwargs["label"], "AFC Championship")
+                    self.assertEqual(background.call_args.kwargs["label"], "AFC Championship")
                 self.assertEqual(service.backfill_library_items()[0]["status"], "Artwork updated")
                 service.plex.apply_game_changes.assert_not_called()
                 with patch("organizer.chiefs_game_details", return_value={}):
@@ -664,7 +666,7 @@ class MetadataTests(unittest.TestCase):
                 service.retry_metadata(job_id)
                 with patch("organizer.poster_for") as poster:
                     service.run_once()
-                    poster.assert_called_once_with(destination.parent, "http://game-thumbs", "Jets", "Chiefs", style=99)
+                    poster.assert_called_once_with(destination.parent, "http://game-thumbs", "Jets", "Chiefs", style=99, label=None)
                 self.assertEqual(service.get_job(job_id)["metadata"], "completed")
                 self.assertEqual(destination.read_bytes(), b"video")
 

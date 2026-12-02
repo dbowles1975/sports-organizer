@@ -11,7 +11,7 @@ from html.parser import HTMLParser
 from io import BytesIO
 from pathlib import PurePosixPath
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 
 class SeasonGameDetails(HTMLParser):
@@ -184,12 +184,12 @@ DEFAULT_POSTER_STYLE = 99
 DEFAULT_BACKGROUND_STYLE = 6
 
 
-def poster_for(folder, base, away, home, *, style=DEFAULT_POSTER_STYLE):
-    return matchup_image(folder, base, away, home, "poster", style)
+def poster_for(folder, base, away, home, *, style=DEFAULT_POSTER_STYLE, label=None):
+    return matchup_image(folder, base, away, home, "poster", style, label)
 
 
-def background_for(folder, base, away, home, *, style=DEFAULT_BACKGROUND_STYLE):
-    return matchup_image(folder, base, away, home, "fanart", style)
+def background_for(folder, base, away, home, *, style=DEFAULT_BACKGROUND_STYLE, label=None):
+    return matchup_image(folder, base, away, home, "fanart", style, label)
 
 
 def validate_artwork_style(style):
@@ -237,12 +237,31 @@ def fetch_game_thumbs_image(url, name):
     return data, suffix
 
 
-def matchup_image(folder, base, away, home, name, style):
+def label_playoff_image(data, label):
+    with Image.open(BytesIO(data)) as source:
+        image = source.convert("RGBA")
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=max(1, round(min(image.size) * 0.046)))
+    text = label.upper()
+    left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+    padding = max(1, round(font.size / 2))
+    width, height = right - left + 2 * padding, bottom - top + 2 * padding
+    x, y = (image.width - width) // 2, max(1, round(image.height * 0.04))
+    draw.rounded_rectangle((x, y, x + width, y + height), radius=padding // 2, fill="#141920")
+    draw.text((x + padding - left, y + padding - top), text, fill="white", font=font)
+    output = BytesIO()
+    image.save(output, format="PNG")
+    return output.getvalue()
+
+
+def matchup_image(folder, base, away, home, name, style, label=None):
     for suffix in (".jpg", ".jpeg", ".png"):
         existing = folder / (name + suffix)
         if existing.is_file():
             return existing
     data, suffix = fetch_matchup_image(base, away, home, name, style)
+    if label:
+        data, suffix = label_playoff_image(data, label), ".png"
     image = folder / (name + suffix)
     with tempfile.NamedTemporaryFile(dir=folder, prefix=f".{name}-", delete=False) as pending:
         temporary = pending.name

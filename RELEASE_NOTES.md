@@ -1,4 +1,9 @@
-# Sports Organizer 1.7.2
+# Sports Organizer 1.7.3
+
+- Adds playoff-round and numbered Super Bowl banners to Game Thumbs posters and backgrounds.
+- Applies banners to new game artwork and bulk artwork updates for existing games.
+
+## Sports Organizer 1.7.2
 
 - Matches Super Bowl I and Super Bowl IV for artwork and basic metadata, including titles without team names.
 - Selects both Metadata and Artwork when choosing a manual match. Either option can be cleared before applying.

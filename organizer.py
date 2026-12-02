@@ -33,7 +33,7 @@ from nfl_metadata import (
 )
 
 LOG = logging.getLogger("organizer")
-VERSION = "1.7.2"
+VERSION = "1.7.3"
 VIDEOS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".webm"}
 SCHEDULE_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
 
@@ -221,6 +221,22 @@ def organized_nfl_key(name):
         return season, round_name, *(sorted(teams) if neutral else teams)
     except ValueError:
         return None
+
+
+def playoff_artwork_label(*names):
+    labels = set()
+    for name in names:
+        words = normalized(name or "")
+        match = re.match(r"(?:nfl )?[0-9]{4} (afc|nfc) (wild ?card|divisional|championship)\b", words)
+        if match:
+            conference, round_name = match.groups()
+            label = "Wild Card" if round_name.replace(" ", "") == "wildcard" else round_name.title()
+            labels.add(f"{conference.upper()} {label}")
+            continue
+        key = organized_nfl_key(name or "")
+        if key and key[1].startswith("super bowl "):
+            labels.add(key[1].title())
+    return labels.pop() if len(labels) == 1 else None
 
 
 def nfl_preview(row, away, home, game_details=None):
@@ -937,9 +953,10 @@ class Organizer:
             poster = None
             artwork_error = None
             styles = self.artwork_styles()
+            label = playoff_artwork_label(title)
             if self.game_thumbs:
                 try:
-                    poster = poster_for(destination.parent, self.game_thumbs, *matchup, style=styles["poster"])
+                    poster = poster_for(destination.parent, self.game_thumbs, *matchup, style=styles["poster"], label=label)
                 except Exception as exc:
                     artwork_error = self.error_text(exc)
             if self.plex:
@@ -955,7 +972,7 @@ class Organizer:
                     game_error = str(exc)
                 def load_background():
                     try:
-                        return background_for(destination.parent, self.game_thumbs, *matchup, style=styles["background"])
+                        return background_for(destination.parent, self.game_thumbs, *matchup, style=styles["background"], label=label)
                     except (OSError, ValueError) as exc:
                         raise ValueError("Background artwork: " + self.error_text(exc)) from None
 
@@ -1119,7 +1136,14 @@ class Organizer:
                 teams = [SHORT[away], SHORT[home]]
             else:
                 raise ValueError("Artwork needs two recognizable teams in the file or folder name")
-            artwork = self.backfill_artwork(details, teams, replace_existing)
+            if forced_row is not None:
+                label = playoff_artwork_label(nfl_game_title(forced_row, team(forced_row["away_team"]),
+                                                             team(forced_row["home_team"])))
+            elif bowl:
+                label = f"Super Bowl {bowl[1]}"
+            else:
+                label = playoff_artwork_label(*names, details.get("title"))
+            artwork = self.backfill_artwork(details, teams, replace_existing, label=label)
             if artwork:
                 artwork["only"] = True
             warning = ("Artwork only. Plex metadata and video path will stay as-is." if artwork else
@@ -1170,10 +1194,10 @@ class Organizer:
                                                  basic_summary=basic_summary, collections=collections,
                                                  preserve_existing=not replace_existing,
                                                  replace_existing=replace_existing)
-        artwork = self.backfill_artwork(details, teams, replace_existing, locked)
+        artwork = self.backfill_artwork(details, teams, replace_existing, locked, playoff_artwork_label(title))
         return str(path), changes, artwork, warning
 
-    def backfill_artwork(self, details, teams, replace_existing, locked=None):
+    def backfill_artwork(self, details, teams, replace_existing, locked=None, label=None):
         if locked is None:
             locked = {field.get("name") for field in details.findall("Field") if field.get("locked") == "1"}
         if self.game_thumbs and teams:
@@ -1183,7 +1207,10 @@ class Organizer:
             if replace_existing or (not details.get("art") and "art" not in locked):
                 images.append("background")
             if images:
-                return {"images": images, "teams": teams, "styles": self.artwork_styles()}
+                artwork = {"images": images, "teams": teams, "styles": self.artwork_styles()}
+                if label:
+                    artwork["label"] = label
+                return artwork
         return None
 
     @staticmethod
@@ -1585,7 +1612,8 @@ class Organizer:
                             image = Path(folder) / ("logo" + suffix)
                             image.write_bytes(data)
                         else:
-                            image = download(Path(folder), self.game_thumbs, *artwork["teams"], style=artwork["styles"][kind])
+                            image = download(Path(folder), self.game_thumbs, *artwork["teams"],
+                                             style=artwork["styles"][kind], label=artwork.get("label"))
                         stage = f"Upload {kind} to Plex"
                         upload(key, image)
                         uploaded.append(kind)
