@@ -33,7 +33,7 @@ from nfl_metadata import (
 )
 
 LOG = logging.getLogger("organizer")
-VERSION = "1.7.4"
+VERSION = "1.8.0"
 VIDEOS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".webm"}
 SCHEDULE_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
 
@@ -190,6 +190,7 @@ def nfl_game_title(row, away, home):
 def organized_nfl_key(name):
     """Identify an organized game, ignoring Plex's optional edition suffix."""
     name = re.sub(r"\s*\{edition-[^{}]+\}\s*$", "", name, flags=re.I)
+    name = re.sub(r"(?i)^((?:NFL[ ._-]+)?[0-9]{4}\b.*?super[ ._-]*bowl\b.*?)\s*&\s*", r"\1 vs ", name)
     words = normalized(re.sub(r"[‐‑‒–—−]", " ", name).replace("@", " at "))
     match = re.fullmatch(
         r"(?:nfl )?([0-9]{4}) (week [0-9]{1,2}|(?:afc|nfc) (?:wild ?card|divisional|championship)"
@@ -226,6 +227,12 @@ def organized_nfl_key(name):
 PLAYOFF_COLLECTIONS = {
     "afc wildcard": "AFC Wild Card",
     "afc wild card": "AFC Wild Card",
+    "afc wildcard round": "AFC Wild Card",
+    "afc wild card round": "AFC Wild Card",
+    "afc wildcard game": "AFC Wild Card",
+    "afc wildcard games": "AFC Wild Card",
+    "afc wild card game": "AFC Wild Card",
+    "afc wild card games": "AFC Wild Card",
     "afc divisional": "AFC Divisional",
     "afc divisional round": "AFC Divisional",
     "afc championship": "AFC Championship",
@@ -241,11 +248,11 @@ def playoff_artwork_label(*names):
     labels = set()
     for name in names:
         words = normalized(name or "")
-        match = re.match(r"(?:nfl )?[0-9]{4} (afc|nfc) (wild ?card|divisional|championship)\b", words)
+        match = re.match(r"(?:nfl )?[0-9]{4} (?:(afc|nfc|afl|nfl) )?(wild ?card|divisional|championship)\b", words)
         if match:
             conference, round_name = match.groups()
             label = "Wild Card" if round_name.replace(" ", "") == "wildcard" else round_name.title()
-            labels.add(f"{conference.upper()} {label}")
+            labels.add(f"{conference.upper()} {label}" if conference else label)
             continue
         key = organized_nfl_key(name or "")
         if key and key[1].startswith("super bowl "):
@@ -483,8 +490,14 @@ def historical_super_bowl(names):
             if re.fullmatch(rf"(?:nfl )?(?:{years} (?:{bowl}|super ?bowl)|{bowl}(?: {years})?)", words):
                 matches.add((season, number))
                 continue
+            expected = {"KC", team(opponent)}
             for title in (name, re.sub(rf"^{season + 1}\b", str(season), name)):
-                if organized_nfl_key(title) == (str(season), f"super bowl {number}", *sorted(("KC", team(opponent)))):
+                if organized_nfl_key(title) == (str(season), f"super bowl {number}", *sorted(expected)):
+                    matches.add((season, number))
+            reversed_title = re.fullmatch(rf"(?:nfl )?{years} (.+) {bowl}", normalized(name.replace("&", " and ")))
+            if reversed_title:
+                matchup = re.sub(r"\band\b", "vs", reversed_title[1])
+                if any(set(pair) == expected for pair in nfl_matchup_pairs(matchup)):
                     matches.add((season, number))
     if len(matches) != 1:
         return None
@@ -1136,7 +1149,8 @@ class Organizer:
                     teams = ["Chiefs", "Titans"]
                 else:
                     pairs = {pair for name in artwork_names
-                             for pair in nfl_matchup_pairs(name, is_sportarr_filename(name))
+                             for pair in nfl_matchup_pairs(name.replace("&", " vs ") if bowl else name,
+                                                           is_sportarr_filename(name))
                              if pair[0] != pair[1]}
                     if bowl and (not pairs or all(set(pair) == {"KC", team(bowl[4])} for pair in pairs)):
                         pairs = {("KC", team(bowl[4]))}
@@ -1173,7 +1187,7 @@ class Organizer:
         elif bowl:
             season, number, game_date, venue, opponent, source = bowl
             if any(set(pair) != {"KC", team(opponent)} for name in [*names, details.get("title") or ""]
-                   for pair in nfl_matchup_pairs(name, is_sportarr_filename(name))):
+                   for pair in nfl_matchup_pairs(name.replace("&", " vs "), is_sportarr_filename(name))):
                 raise ValueError("The named teams do not match the historical Super Bowl")
             historical = (f"{season} - Super Bowl {number} - Chiefs at {opponent}", game_date, venue,
                           {"date": ("Date", game_date)}, [opponent], ["Chiefs", opponent])
@@ -1421,6 +1435,25 @@ class Organizer:
             legacy_paths = {path for row in self.db.execute(
                 "SELECT source,destination FROM backfill_renames WHERE library=?", (self.backfill_library(),))
                             for path in (row["source"], row["destination"])}
+            saved_matches = {(row["item"], row["path"]): row["match_id"] for row in self.db.execute(
+                "SELECT item,path,match_id FROM backfill_matches WHERE library=?", (self.backfill_library(),))}
+        by_match_id = {self.schedule_match_id(row): key for key, matches in index.items() for row in matches}
+        by_matchup = {
+            (row["gameday"], team(row["away_team"]), team(row["home_team"])): key
+            for key, matches in index.items() if len(matches) == 1 for row in matches
+        }
+        expected = {
+            key: {"id": None, "title": nfl_game_title(matches[0], team(matches[0]["away_team"]),
+                                                    team(matches[0]["home_team"])), "paths": [],
+                  "seasons": [int(key[0])], "date": matches[0]["gameday"], "status": "Missing"}
+            for key, matches in index.items()
+            if "KC" in key[2:] and len(matches) == 1 and matches[0]["gameday"] <= date.today().isoformat()
+        }
+        for (season, number), (day, _, opponent, _) in HISTORICAL_SUPER_BOWLS.items():
+            title = f"{season} - Super Bowl {number} - Chiefs at {opponent}"
+            expected.setdefault(organized_nfl_key(title), {"id": None, "title": title, "paths": [],
+                                "seasons": [season], "date": day, "status": "Missing"})
+        found = set()
         items = []
         for video in self.backfill_inventory():
             key = video.get("ratingKey", "")
@@ -1429,16 +1462,44 @@ class Organizer:
             paths = {part.get("file") for part in video.findall("Media/Part") if part.get("file")}
             names = self.backfill_video_names(video)
             keys = {match for name in names if (match := organized_nfl_key(name))}
-            verified = (len(keys) == 1 and len(index.get(next(iter(keys)), [])) == 1
-                        or historical_super_bowl([*names, video.get("title") or ""]) is not None)
+            saved = {by_match_id[match_id] for path in paths if (match_id := saved_matches.get((key, path))) in by_match_id}
+            bowl = historical_super_bowl([*names, video.get("title") or ""])
+            if saved:
+                keys = saved
+            elif bowl:
+                season, number, _, _, opponent, _ = bowl
+                keys = {(str(season), f"super bowl {number}", *sorted(("KC", team(opponent))))}
+            elif not keys:
+                title_key = organized_nfl_key(video.get("title") or "")
+                if title_key:
+                    keys.add(title_key)
+                else:
+                    for path in paths:
+                        try:
+                            day, away, home = nfl_parts(PurePosixPath(path).name)
+                        except ValueError:
+                            continue
+                        match_key = by_matchup.get((day, away, home))
+                        if not match_key:
+                            neutral_key = by_matchup.get((day, home, away))
+                            if neutral_key and neutral_key[1].startswith("super bowl "):
+                                match_key = neutral_key
+                        if match_key:
+                            keys.add(match_key)
+            verified = len(keys) == 1 and (bool(bowl) or len(index.get(next(iter(keys)), [])) == 1)
+            matched_key = next(iter(keys)) if verified else None
+            if matched_key:
+                found.add(matched_key)
             highlights = any("highlights" in normalized(PurePosixPath(path).stem).split() for path in paths)
             is_completed = any((key, path) in completed for path in paths)
             has_artwork_update = any((key, path) in artwork_updated for path in paths)
             items.append({"id": key, "title": video.get("title", ""), "paths": sorted(paths),
-                          "seasons": sorted(self.backfill_seasons(video)), "date": self.backfill_video_date(video, index),
+                          "seasons": [int(matched_key[0])] if matched_key else sorted(self.backfill_seasons(video)),
+                          "date": expected[matched_key]["date"] if matched_key in expected else self.backfill_video_date(video, index),
                           "status": ("Pending review" if paths & legacy_paths else
                                      "Completed" if is_completed else "Artwork updated" if has_artwork_update else
                                      "Pending backfill" if verified or highlights else "Pending review")})
+        items.extend(item for key, item in expected.items() if key not in found)
         return items
 
     def backfill_video_date(self, video, index):
@@ -1805,7 +1866,8 @@ def handler_for(service):
         def dispatch(self):
             path = urllib.parse.urlsplit(self.path).path
             if self.command == "GET" and path == "/":
-                self.send_body(200, Path(__file__).with_name("dashboard.html").read_bytes(), "text/html; charset=utf-8")
+                page = Path(__file__).with_name("dashboard.html").read_bytes().replace(b"__APP_VERSION__", VERSION.encode("ascii"))
+                self.send_body(200, page, "text/html; charset=utf-8")
                 return
             assets = {"/logo.png": "logo.png", "/favicon.png": "pushover-icon-128.png"}
             if self.command == "GET" and path in assets:

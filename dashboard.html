@@ -117,65 +117,55 @@
   }
 </style>
 <body class="signed-out">
-<header id="dashboard-header" hidden><div class="brand"><img src="/logo.png" alt=""><h1>Sports Organizer</h1></div><button id="signout">Sign out</button></header>
+<header id="dashboard-header" hidden><div class="brand"><img src="/logo.png" alt=""><div><h1>Sports Organizer V__APP_VERSION__</h1><p>Organize NFL and UFC Recordings and Update Plex Metadata and Artwork.</p></div></div><button id="signout">Sign Out</button></header>
 <section class="login-card" id="login-card" aria-labelledby="login-heading">
   <div class="login-brand"><img src="/logo.png" alt=""><span>Sports Organizer</span></div>
-  <h1 id="login-heading">Welcome back</h1>
-  <p>Sign in to manage your jobs and Plex library.</p>
+  <h1 id="login-heading">Welcome Back</h1>
+  <p>Sign In to Manage Your Plex Library.</p>
   <form id="signin">
     <label>Username <input name="username" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
     <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
-    <button id="signin-button" type="submit">Sign in</button>
+    <button id="signin-button" type="submit">Sign In</button>
     <div id="login-error" class="login-error" role="alert"></div>
   </form>
 </section>
 <p id="message" role="status" hidden></p>
 <main id="dashboard" hidden>
-  <section aria-label="Job and library views">
-    <div role="group" aria-label="Dashboard view">
-      <button id="automated-tab" aria-pressed="true">Automated jobs</button>
-      <button id="library-tab" aria-pressed="false">NFL library</button>
-      <button id="missing-tab" aria-pressed="false">Missing games</button>
+  <section aria-label="Dashboard Views">
+    <div role="group" aria-label="Dashboard View">
+      <button id="library-tab" aria-pressed="true">NFL Library</button>
+      <button id="collections-tab" aria-pressed="false">NFL Collections</button>
+      <button id="styles-tab" aria-pressed="false">Artwork Styles</button>
     </div>
   </section>
-  <section id="automated-panel">
-    <header><h2>Recent jobs</h2><button id="refresh">Refresh</button></header>
-    <label>Move status
-      <select id="job-filter">
-        <option value="">All jobs</option><option value="queued">Queued</option><option value="moving">Moving</option>
-        <option value="completed">Completed</option><option value="review">Needs review</option><option value="previewed">Previewed</option>
-      </select>
-    </label>
-    <div class="table"><table><thead><tr><th>Job</th><th>Video</th><th>Move</th><th>Metadata</th><th>Action</th></tr></thead>
-    <tbody id="jobs"></tbody></table></div>
-  </section>
-  <section id="library-panel" hidden>
-    <h2>NFL library</h2>
+  <section id="library-panel">
+    <h2>NFL Library</h2>
     <div class="library-tools">
-      <label>Find a game <input id="library-query" type="search" maxlength="200" placeholder="e.g. 2024 Chiefs Panthers"></label>
-      <label>Season <select id="backfill-season"><option value="">All seasons</option></select></label>
-      <label>Sort by
+      <label>Find a Game <input id="library-query" type="search" maxlength="200" placeholder="e.g. 2024 Chiefs Panthers"></label>
+      <label>Season <select id="backfill-season"><option value="">All Seasons</option></select></label>
+      <label>Sort By
         <select id="library-sort">
-          <option value="date-desc">Game date, newest first</option>
-          <option value="date-asc">Game date, oldest first</option>
+          <option value="date-desc">Game Date, Newest First</option>
+          <option value="date-asc">Game Date, Oldest First</option>
           <option value="status">Status, A–Z</option>
           <option value="status-desc">Status, Z–A</option>
         </select>
       </label>
-      <button id="apply-all">Apply all</button>
+      <button id="apply-all">Apply All</button>
       <button id="reload-library">Refresh</button>
     </div>
     <div class="library-bulk">
-      <label><input id="select-library" type="checkbox"> Select all filtered games</label>
-      <label><input id="select-metadata" type="checkbox"> Metadata for selected</label>
-      <label><input id="select-artwork" type="checkbox"> Artwork for selected</label>
+      <label><input id="select-library" type="checkbox"> Select All Filtered Games</label>
+      <label><input id="select-metadata" type="checkbox"> Metadata for Selected</label>
+      <label><input id="show-missing" type="checkbox"> Show Missing Games</label>
+      <label><input id="select-artwork" type="checkbox"> Artwork for Selected</label>
     </div>
     <p id="backfill-progress" role="status"></p>
-    <div class="table library-window" id="backfill-table" tabindex="0" role="region" aria-label="NFL library games" hidden>
+    <div class="table library-window" id="backfill-table" tabindex="0" role="region" aria-label="NFL Library Games" hidden>
       <table class="backfill-table compact-table library-table">
         <thead><tr>
           <th>Select</th>
-          <th>Game</th><th>Game date</th><th>Status</th>
+          <th>Game</th><th>Game Date</th><th>Status</th>
           <th>Metadata</th><th>Artwork</th>
         </tr></thead>
         <tbody id="backfill"></tbody>
@@ -183,65 +173,51 @@
     </div>
     <div id="rename-status"></div>
   </section>
-  <section id="missing-panel" hidden>
-    <h2>Missing games</h2>
-    <p>Compare past regular-season and playoff games with the configured Plex library. Leave team blank to check the whole league.</p>
-    <form id="missing-form">
-      <label>Season <input name="season" type="number" min="1900" max="2100" required></label>
-      <label>Team <input name="team" value="Chiefs"></label>
-      <button>Check library</button>
-    </form>
-    <p id="missing-status" role="status"></p>
-    <div class="table" id="missing-table" hidden>
-      <table class="backfill-table">
-        <thead><tr><th>Game</th><th>Game date</th></tr></thead>
-        <tbody id="missing-items"></tbody>
+  <section id="collections-panel" hidden>
+    <h2>NFL Collections</h2>
+    <label>Search Collections <input id="collection-query" type="search"></label>
+    <label><input id="select-collections" type="checkbox"> Select All Filtered Collections</label>
+    <button id="apply-collections" disabled>Apply All</button>
+    <button id="reload-collections">Reload Collections</button>
+    <p id="collection-logo-status" role="status"></p>
+    <div class="table library-window">
+      <table class="backfill-table compact-table">
+        <thead><tr><th>Select</th><th>Collection</th><th>Status</th></tr></thead>
+        <tbody id="collection-items"></tbody>
       </table>
     </div>
   </section>
-  <section>
-    <details id="artwork-settings">
-      <summary>Artwork styles</summary>
-      <p>Compare Game Thumbs styles using Chiefs at Falcons. Enter a custom style number to try styles added by your server.</p>
+  <section id="styles-panel" hidden>
+    <h2>Artwork Styles</h2>
+      <p>Compare Game Thumbs Styles Using Chiefs at Falcons. Enter a Custom Style Number to Try Styles Added by Your Server.</p>
       <p id="artwork-status" role="status"></p>
       <form id="artwork-form" hidden>
-        <label>Poster style <input name="poster" type="number" min="1" max="9999" required></label>
-        <button type="button" id="preview-poster">Preview poster</button>
+        <label>Poster Style <input name="poster" type="number" min="1" max="9999" required></label>
+        <button type="button" id="preview-poster">Preview Poster</button>
         <div id="poster-sample" class="style-sample" aria-live="polite"></div>
         <div id="poster-styles" class="style-grid" style="flex-basis: 100%"></div>
-        <label>Background style <input name="background" type="number" min="1" max="9999" required></label>
-        <button type="button" id="preview-background">Preview background</button>
+        <label>Background Style <input name="background" type="number" min="1" max="9999" required></label>
+        <button type="button" id="preview-background">Preview Background</button>
         <div id="background-sample" class="style-sample" aria-live="polite"></div>
         <div id="background-styles" class="style-grid" style="flex-basis: 100%"></div>
-        <button>Save styles</button>
+        <button>Save Styles</button>
       </form>
-    </details>
-  </section>
-  <section>
-    <details>
-      <summary>Collection posters</summary>
-      <p>Use Game Thumbs logos for team and Chiefs quarterback collections. Playoff collections use the Chiefs logo with a round banner.</p>
-      <button id="load-team-collections">Load collections</button>
-      <label>Collection <select id="team-collection" disabled></select></label>
-      <button id="apply-team-logo" disabled>Set collection poster</button>
-      <p id="collection-logo-status" role="status"></p>
-    </details>
   </section>
 </main>
 <dialog id="change-details" aria-labelledby="change-title">
-  <h2 id="change-title">Proposed changes</h2>
+  <h2 id="change-title">Proposed Changes</h2>
   <pre id="change-text"></pre>
   <button id="close-changes">Close</button>
 </dialog>
 <dialog id="manual-match-dialog" aria-labelledby="manual-match-title">
-  <h2 id="manual-match-title">Match game manually</h2>
+  <h2 id="manual-match-title">Match Game Manually</h2>
   <form id="schedule-search">
-    <label>Search the NFL schedule <input name="query" type="search" minlength="2" maxlength="100" required></label>
-    <button>Find matches</button>
+    <label>Search the NFL Schedule <input name="query" type="search" minlength="2" maxlength="100" required></label>
+    <button>Find Matches</button>
   </form>
   <p id="manual-match-status" role="status"></p>
-  <label>Schedule match <select id="schedule-match" disabled></select></label>
-  <button id="preview-manual-match" disabled>Use match</button>
+  <label>Schedule Match <select id="schedule-match" disabled></select></label>
+  <button id="preview-manual-match" disabled>Use Match</button>
   <button id="close-manual-match">Cancel</button>
 </dialog>
 <script>
@@ -252,7 +228,6 @@
   const gameChoices = new Map();
   let busy = false;
   let artworkLoaded = false;
-  let recentJobs = [];
   let manualMatchItem = null;
   async function request(path, body, headers = {}) {
     const options = {headers};
@@ -280,6 +255,10 @@
   function sentenceCase(value) {
     return value ? value.charAt(0).toUpperCase() + value.slice(1).replaceAll('_', ' ') : '';
   }
+  function displayStatus(status) {
+    return ({'Pending review': 'Pending Review', 'Pending backfill': 'Pending Backfill',
+      'Artwork updated': 'Artwork Updated', 'Up to date': 'Up to Date'})[status] || status;
+  }
   function signedIn(active) {
     document.body.classList.toggle('signed-out', !active);
     byId('login-card').hidden = active;
@@ -289,81 +268,39 @@
     byId('message').textContent = '';
     byId('login-error').textContent = '';
   }
-  async function refresh() {
-    const data = await request('/jobs');
-    recentJobs = data.jobs;
-    renderJobs();
-  }
-  function renderJobs() {
-    byId('jobs').replaceChildren();
-    const status = byId('job-filter').value;
-    for (const job of recentJobs.filter(job => !status || job.status === status)) {
-      const row = byId('jobs').insertRow();
-      const values = [
-        job.id, [job.title || job.filename, job.destination].filter(Boolean).join(' — '),
-        [sentenceCase(job.status), job.error].filter(Boolean).join(' — '),
-        [job.metadata === 'pending' && job.plex_scan_requested &&
-         (!job.metadata_error || job.metadata_error.startsWith('Waiting for Plex')) ? 'Waiting for Plex' : sentenceCase(job.metadata),
-         job.metadata_error].filter(Boolean).join(' — ')
-      ];
-      ['Job', 'Video', 'Move', 'Metadata'].forEach((label, index) => {
-        const cell = row.insertCell();
-        cell.dataset.label = label;
-        cell.textContent = values[index];
-      });
-      const actions = row.insertCell();
-      actions.dataset.label = 'Action';
-      const action = ['review', 'previewed'].includes(job.status) ? 'retry' :
-        job.status === 'completed' && job.sport === 'nfl' ? 'retry-metadata' : '';
-      if (!action) continue;
-      const button = document.createElement('button');
-      button.textContent = action === 'retry' ? 'Retry move' : 'Retry metadata';
-      button.onclick = async () => {
-        if (action === 'retry' && !confirm('Retry this video move?')) return;
-        button.disabled = true;
-        try {
-          await request('/jobs/' + job.id + '/' + action, {});
-          message('Job #' + job.id + ' queued.');
-          await refresh();
-        } catch (error) { message(error.message); }
-        finally { button.disabled = false; }
-      };
-      actions.append(button);
-    }
-  }
-  byId('job-filter').onchange = renderJobs;
   byId('signin').onsubmit = async event => {
     event.preventDefault();
     const button = byId('signin-button');
     if (button.disabled) return;
     button.disabled = true;
-    button.textContent = 'Signing in…';
+    button.textContent = 'Signing In…';
     message('');
     try {
       const data = await request('/dashboard/login', Object.fromEntries(new FormData(event.target)), {'X-Dashboard-Login': '1'});
       csrf = data.csrf;
-      await refresh();
       event.target.reset();
       signedIn(true);
-      message('');
+      await loadLibrary();
     } catch (error) { csrf = ''; message(error.message); }
     finally {
       button.disabled = false;
-      button.textContent = 'Sign in';
+      button.textContent = 'Sign In';
     }
   };
   byId('signout').onclick = async () => {
     try { await request('/dashboard/logout', {}); }
     catch (error) { message(error.message); return; }
     csrf = '';
-    recentJobs = [];
-    byId('jobs').replaceChildren();
     byId('library-query').value = '';
     manualMatchItem = null;
     byId('manual-match-dialog').close();
-    byId('team-collection').replaceChildren();
-    byId('team-collection').disabled = byId('apply-team-logo').disabled = true;
+    collections = [];
+    collectionsLoaded = false;
+    collectionChoices.clear();
+    byId('collection-query').value = '';
     byId('collection-logo-status').textContent = '';
+    renderCollections();
+    byId('show-missing').checked = false;
     libraryGames = [];
     libraryLoaded = false;
     gameChoices.clear();
@@ -372,26 +309,21 @@
     byId('backfill-season').length = 1;
     byId('backfill-progress').textContent = '';
     byId('rename-status').replaceChildren();
-    byId('missing-items').replaceChildren();
-    byId('missing-status').textContent = '';
-    byId('missing-table').hidden = true;
     artworkLoaded = false;
-    byId('artwork-settings').open = false;
     byId('artwork-form').hidden = true;
     for (const id of ['poster-styles', 'background-styles', 'poster-sample', 'background-sample']) {
       byId(id).replaceChildren();
     }
-    showView('automated');
+    showView('library');
     signedIn(false);
     message('');
   };
   request('/dashboard/session').then(async data => {
     csrf = data.csrf;
-    if (csrf) { await refresh(); signedIn(true); }
+    if (csrf) { signedIn(true); await loadLibrary(); }
   }).catch(error => message(error.message));
-  byId('refresh').onclick = () => refresh().catch(error => message(error.message));
   function showView(view) {
-    for (const name of ['automated', 'library', 'missing']) {
+    for (const name of ['library', 'collections', 'styles']) {
       byId(name + '-panel').hidden = name !== view;
       byId(name + '-tab').setAttribute('aria-pressed', String(name === view));
     }
@@ -399,46 +331,20 @@
   function setLibraryBusy(value) {
     busy = value;
     for (const id of ['library-query', 'backfill-season', 'library-sort', 'apply-all', 'reload-library',
-      'select-library', 'select-metadata', 'select-artwork']) byId(id).disabled = value;
+      'select-library', 'select-metadata', 'select-artwork', 'show-missing']) byId(id).disabled = value;
     for (const control of byId('backfill').querySelectorAll('input, button')) control.disabled = value;
   }
-  byId('automated-tab').onclick = () => showView('automated');
   byId('library-tab').onclick = () => {
     showView('library');
     if (!libraryLoaded) loadLibrary();
   };
-  byId('missing-tab').onclick = () => showView('missing');
-  const today = new Date();
-  byId('missing-form').elements.season.value = today.getFullYear() - (today.getMonth() < 2 ? 1 : 0);
-  byId('missing-form').onsubmit = async event => {
-    event.preventDefault();
-    if (busy) return;
-    setLibraryBusy(true);
-    const button = event.target.querySelector('button');
-    const values = new FormData(event.target);
-    const status = byId('missing-status');
-    button.disabled = true;
-    byId('missing-table').hidden = true;
-    status.textContent = 'Checking the Plex library…';
-    try {
-      const data = await request('/library/missing', {
-        season: Number(values.get('season')), team: values.get('team')
-      });
-      if (!csrf) return;
-      byId('missing-items').replaceChildren();
-      for (const item of data.items) {
-        const row = byId('missing-items').insertRow();
-        for (const [label, value] of [['Game', item.title], ['Game date', item.date]]) {
-          const cell = row.insertCell();
-          cell.dataset.label = label;
-          cell.textContent = value;
-        }
-      }
-      byId('missing-table').hidden = !data.items.length;
-      status.textContent = data.items.length + ' games not found. ' + data.matched + ' matched in Plex.' +
-        (data.unmatched ? ' ' + data.unmatched + ' library entries for this season could not be identified.' : '');
-    } catch (error) { status.textContent = error.message; }
-    finally { button.disabled = false; setLibraryBusy(false); updateLibraryControls(filteredLibrary()); }
+  byId('collections-tab').onclick = () => {
+    showView('collections');
+    if (!collectionsLoaded) loadCollections();
+  };
+  byId('styles-tab').onclick = () => {
+    showView('styles');
+    loadArtworkStyles();
   };
   async function refreshRenames() {
     const {items} = await request('/backfill/renames');
@@ -447,9 +353,9 @@
     status.replaceChildren();
     for (const item of items) {
       const row = document.createElement('p');
-      row.textContent = item.title + ' — ' + (item.error || 'Legacy rename stopped');
+      row.textContent = item.title + ' — ' + (item.error || 'Legacy Rename Stopped');
       const skip = document.createElement('button');
-      skip.textContent = 'Continue without rename';
+      skip.textContent = 'Continue Without Rename';
       skip.onclick = async () => {
         skip.disabled = true;
         try {
@@ -477,7 +383,8 @@
     const query = byId('library-query').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
     const season = Number(byId('backfill-season').value);
     const sort = byId('library-sort').value;
-    return libraryGames.filter(game => (!season || game.seasons.includes(season)) &&
+    const showMissing = byId('show-missing').checked;
+    return libraryGames.filter(game => (showMissing || game.id) && (!season || game.seasons.includes(season)) &&
       query.every(word => [game.title, ...game.paths].join(' ').toLowerCase().includes(word))
     ).sort((first, second) => {
       if (sort.startsWith('status')) {
@@ -494,7 +401,7 @@
   }
   function updateLibraryControls(items) {
     for (const [key, id] of [['selected', 'select-library'], ['metadata', 'select-metadata'], ['artwork', 'select-artwork']]) {
-      const candidates = key === 'selected' ? items : items.filter(game => choicesFor(game).selected);
+      const candidates = items.filter(game => game.id && (key === 'selected' || choicesFor(game).selected));
       const count = candidates.filter(game => choicesFor(game)[key]).length;
       const box = byId(id);
       box.checked = Boolean(candidates.length && count === candidates.length);
@@ -503,7 +410,7 @@
     }
     byId('apply-all').disabled = busy || !items.some(game => {
       const choice = choicesFor(game);
-      return choice.selected && (choice.metadata || choice.artwork);
+      return game.id && choice.selected && (choice.metadata || choice.artwork);
     });
   }
   function renderLibrary() {
@@ -515,11 +422,11 @@
       const row = body.insertRow();
       const title = game.title || 'Plex item ' + game.id;
       const choice = choicesFor(game);
-      const cells = [['Select', 'selected'], ['Game'], ['Game date'], ['Status'], ['Metadata', 'metadata'], ['Artwork', 'artwork']];
+      const cells = [['Select', 'selected'], ['Game'], ['Game Date'], ['Status'], ['Metadata', 'metadata'], ['Artwork', 'artwork']];
       for (const [label, key] of cells) {
         const cell = row.insertCell();
         cell.dataset.label = label;
-        if (key) {
+        if (key && game.id) {
           const input = document.createElement('input');
           input.type = 'checkbox';
           input.checked = choice[key];
@@ -529,15 +436,16 @@
           cell.append(input);
         } else if (label === 'Game') {
           appendCellLine(cell, title);
+          if (!game.id) continue;
           const match = document.createElement('button');
-          match.textContent = 'Match manually';
+          match.textContent = 'Match Manually';
           match.disabled = busy;
           match.onclick = () => openManualMatch(game);
           cell.append(match);
-        } else if (label === 'Game date') {
+        } else if (label === 'Game Date') {
           appendCellLine(cell, game.date || 'Unknown');
         } else {
-          appendCellLine(cell, game.status);
+          appendCellLine(cell, displayStatus(game.status));
           if (game.result || choice.matchTitle) {
             const detail = document.createElement('button');
             detail.textContent = 'Details';
@@ -557,18 +465,18 @@
     byId(id).onchange = event => {
       for (const game of filteredLibrary()) {
         const choice = choicesFor(game);
-        if (key === 'selected' || choice.selected) choice[key] = event.target.checked;
+        if (game.id && (key === 'selected' || choice.selected)) choice[key] = event.target.checked;
       }
       renderLibrary();
     };
   }
-  byId('library-query').oninput = byId('backfill-season').onchange = byId('library-sort').onchange = renderLibrary;
+  byId('library-query').oninput = byId('backfill-season').onchange = byId('library-sort').onchange = byId('show-missing').onchange = renderLibrary;
   byId('reload-library').onclick = () => loadLibrary();
   async function loadLibrary() {
     if (busy) return;
     setLibraryBusy(true);
     const status = byId('backfill-progress');
-    status.textContent = 'Loading the NFL library…';
+    status.textContent = 'Loading the NFL Library…';
     try {
       const {items} = await request('/backfill/library');
       if (!csrf) return;
@@ -580,7 +488,8 @@
       const years = [...new Set(items.flatMap(game => game.seasons))].sort((a, b) => b - a);
       for (const year of years) season.add(new Option(String(year), String(year)));
       if (years.includes(Number(selected))) season.value = selected;
-      status.textContent = items.length + ' library games loaded.';
+      const missing = items.filter(item => !item.id).length;
+      status.textContent = (items.length - missing) + ' Plex Games Loaded. ' + missing + ' Missing.';
       await refreshRenames();
     } catch (error) { status.textContent = error.message; }
     finally { setLibraryBusy(false); renderLibrary(); }
@@ -591,7 +500,7 @@
     byId('schedule-search').reset();
     byId('schedule-match').replaceChildren();
     byId('schedule-match').disabled = byId('preview-manual-match').disabled = true;
-    byId('manual-match-status').textContent = 'Find the correct schedule entry before previewing changes.';
+    byId('manual-match-status').textContent = 'Find the Correct Schedule Entry Before Previewing Changes.';
     byId('manual-match-dialog').showModal();
   }
   byId('close-manual-match').onclick = () => byId('manual-match-dialog').close();
@@ -605,7 +514,7 @@
       const {items} = await request('/backfill/matches', {query: new FormData(event.target).get('query')});
       for (const item of items) select.add(new Option(item.title + ' (' + item.date + ')', item.id));
       select.disabled = byId('preview-manual-match').disabled = !items.length;
-      status.textContent = items.length ? 'Select the correct game.' : 'No schedule matches found.';
+      status.textContent = items.length ? 'Select the Correct Game.' : 'No Schedule Matches Found.';
     } catch (error) { status.textContent = error.message; }
   };
   byId('preview-manual-match').onclick = async () => {
@@ -621,13 +530,13 @@
     choice.artwork = true;
     byId('manual-match-dialog').close();
     renderLibrary();
-    message('Match selected. Metadata and artwork are checked. Review your choices, then click Apply all.');
+    message('Match Selected. Metadata and Artwork Are Checked. Review Your Choices, Then Click Apply All.');
   };
   byId('apply-all').onclick = async () => {
     if (busy) return;
     const selected = filteredLibrary().filter(game => {
       const choice = choicesFor(game);
-      return choice.selected && (choice.metadata || choice.artwork);
+      return game.id && choice.selected && (choice.metadata || choice.artwork);
     });
     if (!selected.length) return;
     setLibraryBusy(true);
@@ -642,7 +551,7 @@
       for (const [index, game] of selected.entries()) {
         if (!csrf) return;
         const choice = choicesFor(game);
-        status.textContent = 'Checking ' + (index + 1) + ' of ' + selected.length + ' selected games…';
+        status.textContent = 'Checking ' + (index + 1) + ' of ' + selected.length + ' Selected Games…';
         let options = {replace_existing: true, artwork_only: !choice.metadata, metadata_only: !choice.artwork};
         const target = choice.manualMatch ? {manual_match: choice.manualMatch, manual_item: game.id} : {library_item: game.id};
         try {
@@ -653,7 +562,7 @@
             const artworkOptions = {...options, artwork_only: true};
             const artworkPreview = await request('/backfill/preview', {start: 0, ...artworkOptions, ...target});
             if (artworkPreview.items[0]?.signature) {
-              metadataWarning = item?.warning || 'No metadata changes proposed.';
+              metadataWarning = item?.warning || 'No Metadata Changes Proposed.';
               item = artworkPreview.items[0];
               options = artworkOptions;
             }
@@ -661,25 +570,25 @@
           if (item?.signature) planned.push({game, item, options, metadataWarning});
           else {
             skipped++;
-            game.result = item?.warning || 'No changes proposed.';
-            if (item?.warning) game.status = 'Pending review';
+            game.result = item?.warning || 'No Changes Proposed.';
+            if (item?.warning) game.status = 'Pending Review';
           }
         } catch (error) {
           skipped++;
-          game.status = 'Pending review';
+          game.status = 'Pending Review';
           game.result = error.message;
         }
       }
       const confirmations = [
-        planned.filter(({item}) => Object.keys(item.changes || {}).length).length + ' metadata updates',
-        planned.filter(({item}) => item.poster || item.background).length + ' artwork updates',
-        planned.filter(({item}) => item.manual_match).length + ' manual matches'
+        planned.filter(({item}) => Object.keys(item.changes || {}).length).length + ' Metadata Updates',
+        planned.filter(({item}) => item.poster || item.background).length + ' Artwork Updates',
+        planned.filter(({item}) => item.manual_match).length + ' Manual Matches'
       ].join(', ');
-      status.textContent = planned.length + ' games ready. ' + skipped + ' skipped.';
-      if (!planned.length || !confirm('Apply selected updates to ' + planned.length + ' games (' + confirmations + ')?')) return;
+      status.textContent = planned.length + ' Games Ready. ' + skipped + ' Skipped.';
+      if (!planned.length || !confirm('Apply Selected Updates to ' + planned.length + ' Games (' + confirmations + ')?')) return;
       for (const {game, item, options, metadataWarning} of planned) {
         if (!csrf) break;
-        status.textContent = 'Applying ' + (updated + failed + 1) + ' of ' + planned.length + ' games…';
+        status.textContent = 'Applying ' + (updated + failed + 1) + ' of ' + planned.length + ' Games…';
         try {
           const result = await request('/backfill/apply', {
             id: item.id, signature: item.signature, redo: Boolean(item.redo), manual_match: item.manual_match, ...options
@@ -688,49 +597,108 @@
           updated++;
           if (result.uploaded?.includes('poster')) posters++;
           if (result.uploaded?.includes('background')) backgrounds++;
-          game.status = result.status === 'updated' ? 'Completed' : 'Artwork updated';
-          game.result = [item.manual_match && !options.artwork_only ? 'Match saved.' : '',
-            Object.keys(item.changes || {}).length ? 'Metadata updated.' : '',
-            ...(result.uploaded || []).map(kind => sentenceCase(kind) + ' uploaded.'), metadataWarning].filter(Boolean).join(' ') || 'Updated.';
+          game.status = result.status === 'updated' ? 'Completed' : 'Artwork Updated';
+          game.result = [item.manual_match && !options.artwork_only ? 'Match Saved.' : '',
+            Object.keys(item.changes || {}).length ? 'Metadata Updated.' : '',
+            ...(result.uploaded || []).map(kind => sentenceCase(kind) + ' Uploaded.'), metadataWarning].filter(Boolean).join(' ') || 'Updated.';
           gameChoices.delete(game.id);
         } catch (error) {
           failed++;
           game.result = error.message;
-          game.status = 'Pending review';
+          game.status = 'Pending Review';
         }
       }
-      status.textContent = 'Updated ' + updated + ' games. ' + skipped + ' skipped. ' + failed + ' failed. ' +
-        posters + ' posters and ' + backgrounds + ' backgrounds uploaded.';
+      status.textContent = 'Updated ' + updated + ' Games. ' + skipped + ' Skipped. ' + failed + ' Failed. ' +
+        posters + ' Posters and ' + backgrounds + ' Backgrounds Uploaded.';
     } catch (error) { status.textContent = error.message; }
     finally { setLibraryBusy(false); renderLibrary(); }
   };
   const artworkForm = byId('artwork-form');
-  byId('load-team-collections').onclick = async event => {
-    const button = event.currentTarget;
-    button.disabled = true;
-    const select = byId('team-collection');
+  let collections = [];
+  let collectionsLoaded = false;
+  let collectionsBusy = false;
+  const collectionChoices = new Set();
+  function filteredCollections() {
+    const query = byId('collection-query').value.trim().toLowerCase();
+    return collections.filter(item => item.title.toLowerCase().includes(query));
+  }
+  function renderCollections() {
+    const items = filteredCollections();
+    const count = items.filter(item => collectionChoices.has(item.id)).length;
+    const all = byId('select-collections');
+    all.checked = Boolean(count && count === items.length);
+    all.indeterminate = count > 0 && count < items.length;
+    all.disabled = collectionsBusy || !items.length;
+    byId('apply-collections').disabled = collectionsBusy || !count;
+    byId('reload-collections').disabled = collectionsBusy;
+    const body = byId('collection-items');
+    body.replaceChildren();
+    for (const item of items) {
+      const row = body.insertRow();
+      const select = row.insertCell();
+      select.dataset.label = 'Select';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.checked = collectionChoices.has(item.id);
+      input.disabled = collectionsBusy;
+      input.setAttribute('aria-label', 'Select ' + item.title);
+      input.onchange = () => {
+        if (input.checked) collectionChoices.add(item.id);
+        else collectionChoices.delete(item.id);
+        renderCollections();
+      };
+      select.append(input);
+      for (const [label, value] of [['Collection', item.title], ['Status', item.result || 'Ready']]) {
+        const cell = row.insertCell();
+        cell.dataset.label = label;
+        cell.textContent = value;
+      }
+    }
+  }
+  async function loadCollections() {
+    if (!csrf || collectionsBusy) return;
+    collectionsBusy = true;
+    renderCollections();
     const status = byId('collection-logo-status');
-    select.replaceChildren();
-    select.disabled = byId('apply-team-logo').disabled = true;
+    status.textContent = 'Loading Collections…';
     try {
       const {items} = await request('/artwork/team-collections');
-      for (const item of items) select.add(new Option(item.title, item.id));
-      select.disabled = byId('apply-team-logo').disabled = !items.length;
-      status.textContent = items.length ? 'Select a collection.' : 'No recognized collections found.';
+      if (!csrf) return;
+      collections = items;
+      collectionsLoaded = true;
+      status.textContent = items.length ? '' : 'No Recognized Collections Found.';
     } catch (error) { status.textContent = error.message; }
-    finally { button.disabled = false; }
+    finally { collectionsBusy = false; renderCollections(); }
+  }
+  byId('reload-collections').onclick = loadCollections;
+  byId('collection-query').oninput = renderCollections;
+  byId('select-collections').onchange = event => {
+    for (const item of filteredCollections()) {
+      if (event.target.checked) collectionChoices.add(item.id);
+      else collectionChoices.delete(item.id);
+    }
+    renderCollections();
   };
-  byId('apply-team-logo').onclick = async event => {
-    const select = byId('team-collection');
+  byId('apply-collections').onclick = async () => {
+    const items = filteredCollections().filter(item => collectionChoices.has(item.id));
+    if (collectionsBusy || !items.length || !confirm('Update Posters for ' + items.length + ' Selected Collections?')) return;
+    collectionsBusy = true;
+    renderCollections();
     const status = byId('collection-logo-status');
-    if (!select.value || !confirm('Set the collection poster for ' + select.selectedOptions[0].text + '?')) return;
-    const button = event.currentTarget;
-    button.disabled = true;
+    let updated = 0;
     try {
-      await request('/artwork/team-collections', {id: select.value});
-      status.textContent = 'Collection poster updated.';
-    } catch (error) { status.textContent = error.message; }
-    finally { button.disabled = false; }
+      for (const [index, item] of items.entries()) {
+        if (!csrf) return;
+        status.textContent = 'Updating Collection ' + (index + 1) + ' of ' + items.length + '…';
+        try {
+          await request('/artwork/team-collections', {id: item.id});
+          item.result = 'Poster Updated';
+          collectionChoices.delete(item.id);
+          updated++;
+        } catch (error) { item.result = error.message; }
+      }
+      status.textContent = updated + ' Updated. ' + (items.length - updated) + ' Failed.';
+    } finally { collectionsBusy = false; renderCollections(); }
   };
   function artworkImage(kind, style) {
     const image = document.createElement('img');
@@ -757,16 +725,16 @@
       byId(kind + '-sample').replaceChildren(image);
     };
   }
-  byId('artwork-settings').ontoggle = async event => {
-    if (!event.target.open || !csrf || artworkLoaded) return;
+  async function loadArtworkStyles() {
+    if (!csrf || artworkLoaded) return;
     artworkLoaded = true;
     const status = byId('artwork-status');
-    status.textContent = 'Loading styles…';
+    status.textContent = 'Loading Styles…';
     try {
       const styles = await request('/artwork/styles');
       if (!csrf) return;
       if (!styles.available) {
-        status.textContent = 'Configure Game Thumbs to preview and save artwork styles.';
+        status.textContent = 'Configure Game Thumbs to Preview and Save Artwork Styles.';
         return;
       }
       artworkForm.hidden = false;
@@ -793,11 +761,11 @@
       artworkLoaded = false;
       status.textContent = error.message;
     }
-  };
+  }
   artworkForm.onsubmit = async event => {
     event.preventDefault();
     if (busy) {
-      byId('artwork-status').textContent = 'Wait for the current library operation to finish.';
+      byId('artwork-status').textContent = 'Wait for the Current Library Operation to Finish.';
       return;
     }
     try {
@@ -805,7 +773,7 @@
         poster: artworkForm.elements.poster.valueAsNumber,
         background: artworkForm.elements.background.valueAsNumber
       });
-      byId('artwork-status').textContent = 'Styles saved. Preview backfill again to use the new styles.';
+      byId('artwork-status').textContent = 'Styles Saved. Apply Artwork Again to Use the New Styles.';
     } catch (error) { byId('artwork-status').textContent = error.message; }
   };
 </script>

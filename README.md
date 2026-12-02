@@ -4,7 +4,7 @@
 
 Organize completed NFL and UFC video copies into consistently named event folders on a NAS. Accepts Sportarr completion webhooks, offers polling, exposes an authenticated JSON API, and sends Pushover notifications after successful moves.
 
-**Source version: 1.7.4.** Includes a web dashboard and Plex backfill for existing NFL games.
+**Source version: 1.8.0.** Includes a web dashboard and Plex backfill for existing NFL games.
 
 ## Folder routes and naming
 
@@ -111,10 +111,10 @@ Health and startup logs identify the image version. Existing completed files are
 Build on the Docker host from this directory:
 
 ```sh
-docker build -t sports-organizer:1.7.4-local .
+docker build -t sports-organizer:1.8.0-local .
 ```
 
-In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.7.4-local`
+In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.8.0-local`
 (or replace the current image value if it is literal). Add the following environment
 entries to the service if deploying from an older stack definition. Keep the current
 mounts, network, and data directory. Disable the option to pull the image when

@@ -35,7 +35,14 @@ class MetadataTests(unittest.TestCase):
                 service.schedule_rows = Mock(return_value=[dict(
                     game(day="2022-01-30", season="2021", kind="CON", away="CIN", home="KC"),
                     home_qb_name="Patrick Mahomes")])
-                self.assertEqual(service.backfill_library_items()[0]["status"], "Pending backfill")
+                service.schedule_rows.return_value.append(
+                    game(day="2022-01-23", season="2021", kind="DIV", away="BUF", home="KC"))
+                items = service.backfill_library_items()
+                self.assertEqual(items[0]["status"], "Pending backfill")
+                self.assertEqual([item["id"] for item in items if "Bengals" in item["title"]], ["5"])
+                missing = next(item for item in items if "Bills" in item["title"])
+                self.assertEqual((missing["status"], missing["id"], missing["date"]),
+                                 ("Missing", None, "2022-01-23"))
                 with patch("organizer.poster_for") as poster, patch("organizer.background_for") as background:
                     art = service.backfill_preview(0, library_item="5", artwork_only=True)["items"][0]
                     self.assertEqual(art["changes"], {})
@@ -88,17 +95,23 @@ class MetadataTests(unittest.TestCase):
                 service.plex.upload_poster = Mock()
                 service.plex.upload_background = Mock()
                 service.schedule_rows = Mock(side_effect=AssertionError("Artwork should not load the schedule"))
-                for title, opponent, label, date in (
+                for index, (title, opponent, label, date) in enumerate((
                     ("Super Bowl I (1967)", "Packers", "Super Bowl 1", "1967-01-15"),
                     ("Super Bowl IV", "Vikings", "Super Bowl 4", "1970-01-11"),
-                ):
-                    video = ET.fromstring(f'<Video ratingKey="5" librarySectionID="23" title="{title}"><Media>'
-                                          f'<Part file="/nfl/{title}.mkv"/></Media></Video>')
+                    ("1966 - Super Bowl I - Chiefs & Packers", "Packers", "Super Bowl 1", "1967-01-15"),
+                    ("1969 - Super Bowl IV - Chiefs & Vikings", "Vikings", "Super Bowl 4", "1970-01-11"),
+                    ("1969 - Vikings and Chiefs - Super Bowl IV", "Vikings", "Super Bowl 4", "1970-01-11"),
+                    ("1969 - Vikings and Chiefs - Super Bowl IV", "Vikings", "Super Bowl 4", "1970-01-11"),
+                ), start=1):
+                    key = str(index)
+                    video = ET.Element("Video", ratingKey=key, librarySectionID="23", title=title)
+                    ET.SubElement(ET.SubElement(video, "Media"), "Part", file=f"/nfl/{index}/{title}.mkv")
                     service.plex.game_details = Mock(return_value=video)
                     with patch("organizer.poster_for") as poster, patch("organizer.background_for"):
-                        item = service.backfill_preview(0, library_item="5", artwork_only=True)["items"][0]
+                        item = service.backfill_preview(0, library_item=key, artwork_only=True)["items"][0]
                         self.assertEqual(item["date"], date)
-                        service.backfill_apply("5", item["signature"], artwork_only=True)
+                        service.backfill_apply(key, item["signature"], artwork_only=True)
+                        self.assertEqual(service.plex.upload_poster.call_args.args[0], key)
                         self.assertEqual(poster.call_args.args[2:], ("Chiefs", opponent))
                         self.assertEqual(poster.call_args.kwargs["label"], label)
 
@@ -161,7 +174,7 @@ class MetadataTests(unittest.TestCase):
                     ET.fromstring('<Directory ratingKey="10" title="Falcons"/>'),
                     ET.fromstring('<Directory ratingKey="11" title="Patrick Mahomes"/>'),
                     ET.fromstring('<Directory ratingKey="12" title="Other collection"/>'),
-                    ET.fromstring('<Directory ratingKey="13" title="AFC Wildcard"/>'),
+                    ET.fromstring('<Directory ratingKey="13" title="AFC Wildcard Game"/>'),
                     ET.fromstring('<Directory ratingKey="14" title="AFC Divisional"/>'),
                     ET.fromstring('<Directory ratingKey="15" title="AFC Championship"/>'),
                     ET.fromstring('<Directory ratingKey="16" title="Super Bowl"/>'),
@@ -182,7 +195,7 @@ class MetadataTests(unittest.TestCase):
                     service.backfill_apply("9", item["signature"])
                     collections = service.team_collections()
                     self.assertEqual([item["title"] for item in collections],
-                                     ["AFC Championship", "AFC Divisional", "AFC Wildcard", "Falcons",
+                                     ["AFC Championship", "AFC Divisional", "AFC Wildcard Game", "Falcons",
                                       "Patrick Mahomes", "Super Bowl"])
                     self.assertEqual([item["label"] for item in collections if "label" in item],
                                      ["AFC Championship", "AFC Divisional", "AFC Wild Card", "Super Bowl"])
@@ -191,7 +204,7 @@ class MetadataTests(unittest.TestCase):
                     service.set_collection_logo("13")
                     self.assertEqual([call.args[1] for call in logo.call_args_list],
                                      ["Chiefs", "Falcons", "Chiefs", "Chiefs"])
-                    self.assertNotEqual(posters["13"].getpixel((300, 40)), posters["11"].getpixel((300, 40)))
+                    self.assertNotEqual(posters["13"].getpixel((300, 845)), posters["11"].getpixel((300, 845)))
                 service.plex.apply_game_changes.assert_not_called()
                 self.assertEqual([call.args[0] for call in service.plex.upload_poster.call_args_list], ["9", "10", "11", "13"])
                 for key in ("10", "11"):

@@ -255,7 +255,7 @@ def draw_playoff_banner(image, label):
     left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
     padding = max(1, round(font.size / 2))
     width, height = right - left + 2 * padding, bottom - top + 2 * padding
-    x, y = (image.width - width) // 2, max(1, round(image.height * 0.04))
+    x, y = (image.width - width) // 2, image.height - height - max(1, round(image.height * 0.04))
     draw.rounded_rectangle((x, y, x + width, y + height), radius=padding // 2, fill="#141920")
     draw.text((x + padding - left, y + padding - top), text, fill="white", font=font)
 

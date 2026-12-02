@@ -1,4 +1,10 @@
-# Sports Organizer 1.7.4
+# Sports Organizer 1.8.0
+
+- Organizes the dashboard into NFL Library, NFL Collections, and Artwork Styles, with the running version in the header.
+- Shows missing Chiefs games from the available schedule in NFL Library and supports bulk collection poster updates.
+- Moves playoff banners to the bottom of posters and backgrounds and recognizes additional historical Super Bowl and Wild Card collection titles.
+
+## Sports Organizer 1.7.4
 
 - Updates Super Bowl I and IV artwork without a schedule match, including short titles and titles using the game year.
 - Adds Chiefs logo posters with playoff banners for AFC Wild Card, AFC Divisional, AFC Championship, and Super Bowl collections.
