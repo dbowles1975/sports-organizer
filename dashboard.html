@@ -618,9 +618,10 @@
     choice.matchTitle = select.selectedOptions[0].text;
     choice.selected = true;
     choice.metadata = true;
+    choice.artwork = true;
     byId('manual-match-dialog').close();
     renderLibrary();
-    message('Match selected. Review and apply it with Apply all.');
+    message('Match selected. Metadata and artwork are checked. Review your choices, then click Apply all.');
   };
   byId('apply-all').onclick = async () => {
     if (busy) return;

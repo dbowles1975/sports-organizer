@@ -33,7 +33,7 @@ from nfl_metadata import (
 )
 
 LOG = logging.getLogger("organizer")
-VERSION = "1.7.1"
+VERSION = "1.7.2"
 VIDEOS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".webm"}
 SCHEDULE_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
 
@@ -433,6 +433,30 @@ class GamePredatesSchedule(ValueError):
 
 AFL_1962_NAMES = {"1962 afl championship texans chiefs at oilers",
                   "1962 afl championship dallas texans at houston oilers"}
+
+
+# Verified against the Packers championship history and the Chiefs NFL media guide.
+HISTORICAL_SUPER_BOWLS = {
+    (1966, 1): ("1967-01-15", "Los Angeles Memorial Coliseum, Los Angeles, California", "Packers", "Green Bay Packers"),
+    (1969, 4): ("1970-01-11", "Tulane Stadium, New Orleans, Louisiana", "Vikings", "Kansas City Chiefs media guide"),
+}
+
+
+def historical_super_bowl(names):
+    matches = set()
+    for name in names:
+        words = normalized(re.sub(r"\s*\{edition-[^{}]+\}\s*$", "", name, flags=re.I))
+        for (season, number), (_, _, opponent, _) in HISTORICAL_SUPER_BOWLS.items():
+            numeral = {1: "i", 4: "iv"}[number]
+            if re.fullmatch(rf"(?:nfl )?(?:{season}|{season + 1}) super ?bowl(?: {number}| {numeral})?", words):
+                matches.add((season, number))
+            elif organized_nfl_key(name) == (str(season), f"super bowl {number}", *sorted(("KC", team(opponent)))):
+                matches.add((season, number))
+    if len(matches) != 1:
+        return None
+    season, number = matches.pop()
+    game_date, venue, opponent, source = HISTORICAL_SUPER_BOWLS[season, number]
+    return season, number, game_date, venue, opponent, source
 
 
 def wikipedia_backfill_game(names):
@@ -1059,9 +1083,10 @@ class Organizer:
                 raise ValueError("The selected schedule match is no longer unique")
             forced_row = matches[0]
         names = [path.stem, path.parent.name]
+        bowl = historical_super_bowl([*names, details.get("title") or ""]) if forced_row is None else None
         years = [int(match[1]) for name in names if (match := re.match(r"^(?:NFL[ ._-]+)?([0-9]{4})\b", name, re.I))]
         predates = years and rows and max(years) < min(int(row["season"]) for row in rows)
-        if predates and hide_pre_schedule and manual_match is None and not artwork_only:
+        if predates and hide_pre_schedule and manual_match is None and not artwork_only and not bowl:
             raise GamePredatesSchedule("This game predates the available NFL schedule and needs a verified historical match")
         keys = {key for name in names if (key := organized_nfl_key(name)) is not None}
         if len(keys) > 1 and manual_match is None and not artwork_only:
@@ -1070,7 +1095,7 @@ class Organizer:
             key = next(iter(keys), None)
             if forced_row is not None:
                 teams = [SHORT[team(forced_row[side])] for side in ("away_team", "home_team")]
-            elif artwork_only:
+            elif artwork_only or bowl:
                 artwork_names = [*names, details.get("title") or ""]
                 if any(normalized(name) in AFL_1962_NAMES for name in artwork_names):
                     teams = ["Chiefs", "Titans"]
@@ -1078,6 +1103,8 @@ class Organizer:
                     pairs = {pair for name in artwork_names
                              for pair in nfl_matchup_pairs(name, is_sportarr_filename(name))
                              if pair[0] != pair[1]}
+                    if bowl and (not pairs or all(set(pair) == {"KC", team(bowl[4])} for pair in pairs)):
+                        pairs = {("KC", team(bowl[4]))}
                     if len(pairs) != 1:
                         raise ValueError("Artwork needs one consistent matchup in the Plex title, video file, or folder")
                     teams = [SHORT[code] for code in pairs.pop()]
@@ -1101,6 +1128,13 @@ class Organizer:
         historical = None
         if forced_row is not None:
             row = forced_row
+        elif bowl:
+            season, number, game_date, venue, opponent, source = bowl
+            if any(set(pair) != {"KC", team(opponent)} for name in [*names, details.get("title") or ""]
+                   for pair in nfl_matchup_pairs(name, is_sportarr_filename(name))):
+                raise ValueError("The named teams do not match the historical Super Bowl")
+            historical = (f"{season} - Super Bowl {number} - Chiefs at {opponent}", game_date, venue,
+                          {"date": ("Date", game_date)}, [opponent], ["Chiefs", opponent])
         elif predates:
             historical = wikipedia_historical_week(next(iter(keys))) if keys else wikipedia_backfill_game(names)
             if not historical:
@@ -1124,7 +1158,7 @@ class Organizer:
                     label, value = fields[name]
                     lines.append(f"{label}: {value}")
             lines.extend(f"{label}: {value}" for name, (label, value) in fields.items() if name.startswith("tv announcers"))
-            summary = "\n".join([*lines, "", "Source: Wikipedia."])
+            summary = "\n".join([*lines, "", f"Source: {source if bowl else 'Wikipedia'}."])
             basic_summary = None
             warning = None
         else:

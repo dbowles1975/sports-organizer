@@ -1,4 +1,9 @@
-# Sports Organizer 1.7.1
+# Sports Organizer 1.7.2
+
+- Matches Super Bowl I and Super Bowl IV for artwork and basic metadata, including titles without team names.
+- Selects both Metadata and Artwork when choosing a manual match. Either option can be cleared before applying.
+
+## Sports Organizer 1.7.1
 
 - Generates game posters and backgrounds from team names in Plex titles, filenames, or folders when a schedule match is unavailable.
 - Finds Washington games under historical team names and saves manual matches when Plex metadata is already current.
