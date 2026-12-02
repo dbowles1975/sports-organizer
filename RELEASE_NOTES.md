@@ -1,4 +1,9 @@
-# Sports Organizer 1.7.3
+# Sports Organizer 1.7.4
+
+- Updates Super Bowl I and IV artwork without a schedule match, including short titles and titles using the game year.
+- Adds Chiefs logo posters with playoff banners for AFC Wild Card, AFC Divisional, AFC Championship, and Super Bowl collections.
+
+## Sports Organizer 1.7.3
 
 - Adds playoff-round and numbered Super Bowl banners to Game Thumbs posters and backgrounds.
 - Applies banners to new game artwork and bulk artwork updates for existing games.

@@ -209,7 +209,7 @@ def fetch_team_logo(base, team):
     return fetch_game_thumbs_image(base + "/nfl/" + urllib.parse.quote(team, safe="") + "/logo", "team logo")
 
 
-def collection_poster(logo_data, path):
+def collection_poster(logo_data, path, *, label=None):
     with Image.open(BytesIO(logo_data)) as source:
         logo = source.convert("RGBA")
     bounds = logo.getbbox()
@@ -218,6 +218,8 @@ def collection_poster(logo_data, path):
     logo = ImageOps.contain(logo.crop(bounds), (480, 600), Image.Resampling.LANCZOS)
     poster = Image.new("RGBA", (600, 900), "#252a32")
     poster.alpha_composite(logo, ((poster.width - logo.width) // 2, (poster.height - logo.height) // 2))
+    if label:
+        draw_playoff_banner(poster, label)
     poster.convert("RGB").save(path)
 
 
@@ -240,6 +242,13 @@ def fetch_game_thumbs_image(url, name):
 def label_playoff_image(data, label):
     with Image.open(BytesIO(data)) as source:
         image = source.convert("RGBA")
+    draw_playoff_banner(image, label)
+    output = BytesIO()
+    image.save(output, format="PNG")
+    return output.getvalue()
+
+
+def draw_playoff_banner(image, label):
     draw = ImageDraw.Draw(image)
     font = ImageFont.load_default(size=max(1, round(min(image.size) * 0.046)))
     text = label.upper()
@@ -249,9 +258,6 @@ def label_playoff_image(data, label):
     x, y = (image.width - width) // 2, max(1, round(image.height * 0.04))
     draw.rounded_rectangle((x, y, x + width, y + height), radius=padding // 2, fill="#141920")
     draw.text((x + padding - left, y + padding - top), text, fill="white", font=font)
-    output = BytesIO()
-    image.save(output, format="PNG")
-    return output.getvalue()
 
 
 def matchup_image(folder, base, away, home, name, style, label=None):

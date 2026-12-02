@@ -33,7 +33,7 @@ from nfl_metadata import (
 )
 
 LOG = logging.getLogger("organizer")
-VERSION = "1.7.3"
+VERSION = "1.7.4"
 VIDEOS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".webm"}
 SCHEDULE_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
 
@@ -221,6 +221,20 @@ def organized_nfl_key(name):
         return season, round_name, *(sorted(teams) if neutral else teams)
     except ValueError:
         return None
+
+
+PLAYOFF_COLLECTIONS = {
+    "afc wildcard": "AFC Wild Card",
+    "afc wild card": "AFC Wild Card",
+    "afc divisional": "AFC Divisional",
+    "afc divisional round": "AFC Divisional",
+    "afc championship": "AFC Championship",
+    "afc championship game": "AFC Championship",
+    "super bowl": "Super Bowl",
+    "super bowls": "Super Bowl",
+    "superbowl": "Super Bowl",
+    "superbowls": "Super Bowl",
+}
 
 
 def playoff_artwork_label(*names):
@@ -464,10 +478,14 @@ def historical_super_bowl(names):
         words = normalized(re.sub(r"\s*\{edition-[^{}]+\}\s*$", "", name, flags=re.I))
         for (season, number), (_, _, opponent, _) in HISTORICAL_SUPER_BOWLS.items():
             numeral = {1: "i", 4: "iv"}[number]
-            if re.fullmatch(rf"(?:nfl )?(?:{season}|{season + 1}) super ?bowl(?: {number}| {numeral})?", words):
+            years = rf"(?:{season}|{season + 1})"
+            bowl = rf"super ?bowl (?:0?{number}|{numeral})"
+            if re.fullmatch(rf"(?:nfl )?(?:{years} (?:{bowl}|super ?bowl)|{bowl}(?: {years})?)", words):
                 matches.add((season, number))
-            elif organized_nfl_key(name) == (str(season), f"super bowl {number}", *sorted(("KC", team(opponent)))):
-                matches.add((season, number))
+                continue
+            for title in (name, re.sub(rf"^{season + 1}\b", str(season), name)):
+                if organized_nfl_key(title) == (str(season), f"super bowl {number}", *sorted(("KC", team(opponent)))):
+                    matches.add((season, number))
     if len(matches) != 1:
         return None
     season, number = matches.pop()
@@ -1258,6 +1276,8 @@ class Organizer:
                 continue
             if code and name != normalized(code):
                 collections.append({"id": key, "title": title, "team": SHORT[code]})
+            elif label := PLAYOFF_COLLECTIONS.get(name):
+                collections.append({"id": key, "title": title, "team": "Chiefs", "label": label})
             elif name in chiefs_quarterbacks:
                 collections.append({"id": key, "title": title, "team": "Chiefs"})
         return sorted(collections, key=lambda entry: entry["title"].casefold())
@@ -1267,12 +1287,12 @@ class Organizer:
             raise ValueError("Applying changes requires DRY_RUN=false")
         matches = [item for item in self.team_collections() if item["id"] == key]
         if len(matches) != 1:
-            raise ValueError("This item is not a recognized team or Chiefs QB collection in the configured NFL library")
+            raise ValueError("This item is not a recognized team, Chiefs QB, or playoff collection in the configured NFL library")
         try:
             data, _ = fetch_team_logo(self.game_thumbs, matches[0]["team"])
             with tempfile.TemporaryDirectory() as folder:
                 image = Path(folder) / "collection.png"
-                collection_poster(data, image)
+                collection_poster(data, image, label=matches[0].get("label"))
                 self.plex.upload_poster(key, image)
         except OSError as exc:
             raise ValueError("Collection logo: " + self.error_text(exc)) from None
@@ -1409,7 +1429,8 @@ class Organizer:
             paths = {part.get("file") for part in video.findall("Media/Part") if part.get("file")}
             names = self.backfill_video_names(video)
             keys = {match for name in names if (match := organized_nfl_key(name))}
-            verified = len(keys) == 1 and len(index.get(next(iter(keys)), [])) == 1
+            verified = (len(keys) == 1 and len(index.get(next(iter(keys)), [])) == 1
+                        or historical_super_bowl([*names, video.get("title") or ""]) is not None)
             highlights = any("highlights" in normalized(PurePosixPath(path).stem).split() for path in paths)
             is_completed = any((key, path) in completed for path in paths)
             has_artwork_update = any((key, path) in artwork_updated for path in paths)
@@ -1421,7 +1442,10 @@ class Organizer:
         return items
 
     def backfill_video_date(self, video, index):
-        keys = {key for name in self.backfill_video_names(video) if (key := organized_nfl_key(name))}
+        names = self.backfill_video_names(video)
+        if bowl := historical_super_bowl([*names, video.get("title") or ""]):
+            return bowl[2]
+        keys = {key for name in names if (key := organized_nfl_key(name))}
         if len(keys) == 1:
             matches = index.get(next(iter(keys)), [])
             if len(matches) == 1:

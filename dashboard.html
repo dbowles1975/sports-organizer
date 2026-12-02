@@ -219,11 +219,11 @@
   </section>
   <section>
     <details>
-      <summary>Team and QB collection posters</summary>
-      <p>Set a Game Thumbs logo as the collection poster. Chiefs starting-QB collections use the Chiefs logo.</p>
+      <summary>Collection posters</summary>
+      <p>Use Game Thumbs logos for team and Chiefs quarterback collections. Playoff collections use the Chiefs logo with a round banner.</p>
       <button id="load-team-collections">Load collections</button>
       <label>Collection <select id="team-collection" disabled></select></label>
-      <button id="apply-team-logo" disabled>Set collection logo</button>
+      <button id="apply-team-logo" disabled>Set collection poster</button>
       <p id="collection-logo-status" role="status"></p>
     </details>
   </section>
@@ -716,14 +716,14 @@
       const {items} = await request('/artwork/team-collections');
       for (const item of items) select.add(new Option(item.title, item.id));
       select.disabled = byId('apply-team-logo').disabled = !items.length;
-      status.textContent = items.length ? 'Select a collection.' : 'No recognized team or QB collections found.';
+      status.textContent = items.length ? 'Select a collection.' : 'No recognized collections found.';
     } catch (error) { status.textContent = error.message; }
     finally { button.disabled = false; }
   };
   byId('apply-team-logo').onclick = async event => {
     const select = byId('team-collection');
     const status = byId('collection-logo-status');
-    if (!select.value || !confirm('Set the Game Thumbs logo as the poster for ' + select.selectedOptions[0].text + '?')) return;
+    if (!select.value || !confirm('Set the collection poster for ' + select.selectedOptions[0].text + '?')) return;
     const button = event.currentTarget;
     button.disabled = true;
     try {

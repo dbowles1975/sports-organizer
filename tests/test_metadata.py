@@ -78,6 +78,30 @@ class MetadataTests(unittest.TestCase):
                     self.assertEqual(poster.call_args.args[2:], ("Commanders", "Chiefs"))
                 service.plex.apply_game_changes.assert_not_called()
 
+    def test_historical_super_bowl_artwork_without_schedule_match(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = Config(root / "data", {"nfl": (root, root)}, "x" * 24,
+                            dry_run=False, game_thumbs_url="http://game-thumbs")
+            with closing(Organizer(config)) as service:
+                service.plex = Plex("http://plex:32400", "secret", "23")
+                service.plex.upload_poster = Mock()
+                service.plex.upload_background = Mock()
+                service.schedule_rows = Mock(side_effect=AssertionError("Artwork should not load the schedule"))
+                for title, opponent, label, date in (
+                    ("Super Bowl I (1967)", "Packers", "Super Bowl 1", "1967-01-15"),
+                    ("Super Bowl IV", "Vikings", "Super Bowl 4", "1970-01-11"),
+                ):
+                    video = ET.fromstring(f'<Video ratingKey="5" librarySectionID="23" title="{title}"><Media>'
+                                          f'<Part file="/nfl/{title}.mkv"/></Media></Video>')
+                    service.plex.game_details = Mock(return_value=video)
+                    with patch("organizer.poster_for") as poster, patch("organizer.background_for"):
+                        item = service.backfill_preview(0, library_item="5", artwork_only=True)["items"][0]
+                        self.assertEqual(item["date"], date)
+                        service.backfill_apply("5", item["signature"], artwork_only=True)
+                        self.assertEqual(poster.call_args.args[2:], ("Chiefs", opponent))
+                        self.assertEqual(poster.call_args.kwargs["label"], label)
+
     def test_backfill_accepts_existing_buccaneers_misspelling(self):
         self.assertEqual(organized_nfl_key("2012 - Week 06 - Chiefs at Bucaneers"),
                          ("2012", "week 6", "KC", "TB"))
@@ -137,6 +161,10 @@ class MetadataTests(unittest.TestCase):
                     ET.fromstring('<Directory ratingKey="10" title="Falcons"/>'),
                     ET.fromstring('<Directory ratingKey="11" title="Patrick Mahomes"/>'),
                     ET.fromstring('<Directory ratingKey="12" title="Other collection"/>'),
+                    ET.fromstring('<Directory ratingKey="13" title="AFC Wildcard"/>'),
+                    ET.fromstring('<Directory ratingKey="14" title="AFC Divisional"/>'),
+                    ET.fromstring('<Directory ratingKey="15" title="AFC Championship"/>'),
+                    ET.fromstring('<Directory ratingKey="16" title="Super Bowl"/>'),
                 ])
                 service.schedule_rows = Mock(return_value=[dict(game(), home_qb_name="Patrick Mahomes")])
                 logo_data = BytesIO()
@@ -152,12 +180,20 @@ class MetadataTests(unittest.TestCase):
                     self.assertEqual(item["changes"], {})
                     self.assertIsNone(item["background"])
                     service.backfill_apply("9", item["signature"])
-                    self.assertEqual([item["title"] for item in service.team_collections()], ["Falcons", "Patrick Mahomes"])
+                    collections = service.team_collections()
+                    self.assertEqual([item["title"] for item in collections],
+                                     ["AFC Championship", "AFC Divisional", "AFC Wildcard", "Falcons",
+                                      "Patrick Mahomes", "Super Bowl"])
+                    self.assertEqual([item["label"] for item in collections if "label" in item],
+                                     ["AFC Championship", "AFC Divisional", "AFC Wild Card", "Super Bowl"])
                     service.set_collection_logo("10")
                     service.set_collection_logo("11")
-                    self.assertEqual([call.args[1] for call in logo.call_args_list], ["Chiefs", "Falcons", "Chiefs"])
+                    service.set_collection_logo("13")
+                    self.assertEqual([call.args[1] for call in logo.call_args_list],
+                                     ["Chiefs", "Falcons", "Chiefs", "Chiefs"])
+                    self.assertNotEqual(posters["13"].getpixel((300, 40)), posters["11"].getpixel((300, 40)))
                 service.plex.apply_game_changes.assert_not_called()
-                self.assertEqual([call.args[0] for call in service.plex.upload_poster.call_args_list], ["9", "10", "11"])
+                self.assertEqual([call.args[0] for call in service.plex.upload_poster.call_args_list], ["9", "10", "11", "13"])
                 for key in ("10", "11"):
                     poster = posters[key]
                     self.assertEqual(poster.size, (600, 900))
