@@ -161,6 +161,10 @@
       <label><input id="select-artwork" type="checkbox"> Artwork for Selected</label>
     </div>
     <p id="backfill-progress" role="status"></p>
+    <details id="backfill-failures" hidden>
+      <summary>Failed Games</summary>
+      <ul id="backfill-failure-items"></ul>
+    </details>
     <div class="table library-window" id="backfill-table" tabindex="0" role="region" aria-label="NFL Library Games" hidden>
       <table class="backfill-table compact-table library-table">
         <thead><tr>
@@ -308,6 +312,8 @@
     byId('backfill-table').hidden = true;
     byId('backfill-season').length = 1;
     byId('backfill-progress').textContent = '';
+    byId('backfill-failures').hidden = true;
+    byId('backfill-failure-items').replaceChildren();
     byId('rename-status').replaceChildren();
     artworkLoaded = false;
     byId('artwork-form').hidden = true;
@@ -542,6 +548,11 @@
     setLibraryBusy(true);
     const status = byId('backfill-progress');
     const planned = [];
+    const failures = byId('backfill-failures');
+    const failureItems = byId('backfill-failure-items');
+    failures.hidden = true;
+    failures.open = false;
+    failureItems.replaceChildren();
     let skipped = 0;
     let updated = 0;
     let failed = 0;
@@ -606,6 +617,11 @@
           failed++;
           game.result = error.message;
           game.status = 'Pending Review';
+          const failure = document.createElement('li');
+          failure.textContent = (game.title || 'Plex Item') + ' (#' + game.id + ') — ' + error.message;
+          failureItems.append(failure);
+          failures.hidden = false;
+          failures.open = true;
         }
       }
       status.textContent = 'Updated ' + updated + ' Games. ' + skipped + ' Skipped. ' + failed + ' Failed. ' +

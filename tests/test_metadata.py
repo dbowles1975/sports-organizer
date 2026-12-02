@@ -11,12 +11,22 @@ from xml.etree import ElementTree as ET
 from PIL import Image
 
 from nfl_metadata import Plex, SeasonGameDetails, background_for, chiefs_game_details, chiefs_preseason_details, poster_for
-from organizer import Config, Organizer, handler_for, nfl_preview, organized_nfl_key, wikipedia_backfill_game
+from organizer import Config, Organizer, handler_for, nfl_preview, organized_nfl_key, playoff_artwork_label, wikipedia_backfill_game
 from dashboard_auth import DashboardAuth, password_digest
 from test_organizer import game
 
 
 class MetadataTests(unittest.TestCase):
+    def test_historical_championship_and_preseason_artwork_labels(self):
+        for title, label in (
+            ("1969 - AFL Championship - Chiefs at Raiders", "AFL Championship"),
+            ("2018 - Preseason - Week 03 - Chiefs at Bears", "Preseason"),
+            ("2018 - Week 03 - Pre-Season - Chiefs at Bears", "Preseason"),
+            ("2018 - Week 03 - Chiefs at Bears", None),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual(playoff_artwork_label(title), label)
+
     def test_unified_library_preserves_independent_artwork_and_metadata_actions(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

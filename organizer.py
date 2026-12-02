@@ -33,7 +33,7 @@ from nfl_metadata import (
 )
 
 LOG = logging.getLogger("organizer")
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 VIDEOS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".webm"}
 SCHEDULE_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
 
@@ -239,6 +239,10 @@ PLAYOFF_COLLECTIONS = {
     "afc championship game": "AFC Championship",
     "super bowl": "Super Bowl",
     "super bowls": "Super Bowl",
+    "afl championship": "AFL Championship",
+    "afl championship game": "AFL Championship",
+    "preseason": "Preseason",
+    "pre season": "Preseason",
     "superbowl": "Super Bowl",
     "superbowls": "Super Bowl",
 }
@@ -248,6 +252,9 @@ def playoff_artwork_label(*names):
     labels = set()
     for name in names:
         words = normalized(name or "")
+        if re.match(r"(?:nfl )?[0-9]{4} (?:week [0-9]{1,2} )?pre ?season\b", words):
+            labels.add("Preseason")
+            continue
         match = re.match(r"(?:nfl )?[0-9]{4} (?:(afc|nfc|afl|nfl) )?(wild ?card|divisional|championship)\b", words)
         if match:
             conference, round_name = match.groups()

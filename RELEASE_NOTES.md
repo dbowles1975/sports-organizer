@@ -1,4 +1,9 @@
-# Sports Organizer 1.8.0
+# Sports Organizer 1.8.1
+
+- Adds bottom banners for AFL Championship and Preseason game and collection artwork.
+- Lists each failed bulk game update with its title, Plex item ID, and error.
+
+## Sports Organizer 1.8.0
 
 - Organizes the dashboard into NFL Library, NFL Collections, and Artwork Styles, with the running version in the header.
 - Shows missing Chiefs games from the available schedule in NFL Library and supports bulk collection poster updates.
