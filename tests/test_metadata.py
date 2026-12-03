@@ -53,6 +53,15 @@ class MetadataTests(unittest.TestCase):
                 missing = next(item for item in items if "Bills" in item["title"])
                 self.assertEqual((missing["status"], missing["id"], missing["date"]),
                                  ("Missing", None, "2022-01-23"))
+                self.assertEqual(service.library_summary(), {"in_library": 1, "missing": 3, "unmatched": 0})
+                unorganized = ET.Element("Video", ratingKey="6", title="Playoffs: Bills at Chiefs",
+                                         originallyAvailableAt="2022-01-23")
+                ET.SubElement(ET.SubElement(unorganized, "Media"), "Part", file="/nfl/Broadcast.mkv")
+                highlights = ET.Element("Video", ratingKey="7", title="Chiefs Highlights")
+                ET.SubElement(ET.SubElement(highlights, "Media"), "Part", file="/nfl/Clip.mkv")
+                service.plex.videos_page.return_value = ([video, unorganized, highlights], 3)
+                self.assertEqual(service.library_summary(), {"in_library": 2, "missing": 2, "unmatched": 0})
+                service.plex.videos_page.return_value = ([video], 1)
                 with patch("organizer.poster_for") as poster, patch("organizer.background_for") as background:
                     art = service.backfill_preview(0, library_item="5", artwork_only=True)["items"][0]
                     self.assertEqual(art["changes"], {})

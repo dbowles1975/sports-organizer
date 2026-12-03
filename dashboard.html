@@ -117,7 +117,7 @@
   }
 </style>
 <body class="signed-out">
-<header id="dashboard-header" hidden><div class="brand"><img src="/logo.png" alt=""><div><h1>Sports Organizer V__APP_VERSION__</h1><p>Organize NFL and UFC Recordings and Update Plex Metadata and Artwork.</p></div></div><button id="signout">Sign Out</button></header>
+<header id="dashboard-header" hidden><div class="brand"><img src="/logo.png" alt=""><div><h1>Sports Organizer V__APP_VERSION__</h1><p>Organize NFL Recordings and Update Plex Metadata and Artwork.</p></div></div><button id="signout">Sign Out</button></header>
 <section class="login-card" id="login-card" aria-labelledby="login-heading">
   <div class="login-brand"><img src="/logo.png" alt=""><span>Sports Organizer</span></div>
   <h1 id="login-heading">Welcome Back</h1>
@@ -157,7 +157,8 @@
     <div class="library-bulk">
       <label><input id="select-library" type="checkbox"> Select All Filtered Games</label>
       <label><input id="select-metadata" type="checkbox"> Metadata for Selected</label>
-      <label><input id="show-missing" type="checkbox"> Show Missing Games</label>
+      <label><input id="show-missing" type="checkbox"> Show Missing Games Only</label>
+      <label><input id="show-failed" type="checkbox"> Show Failed Games Only</label>
       <label><input id="select-artwork" type="checkbox"> Artwork for Selected</label>
     </div>
     <p id="backfill-progress" role="status"></p>
@@ -305,6 +306,7 @@
     byId('collection-logo-status').textContent = '';
     renderCollections();
     byId('show-missing').checked = false;
+    byId('show-failed').checked = false;
     libraryGames = [];
     libraryLoaded = false;
     gameChoices.clear();
@@ -337,7 +339,7 @@
   function setLibraryBusy(value) {
     busy = value;
     for (const id of ['library-query', 'backfill-season', 'library-sort', 'apply-all', 'reload-library',
-      'select-library', 'select-metadata', 'select-artwork', 'show-missing']) byId(id).disabled = value;
+      'select-library', 'select-metadata', 'select-artwork', 'show-missing', 'show-failed']) byId(id).disabled = value;
     for (const control of byId('backfill').querySelectorAll('input, button')) control.disabled = value;
   }
   byId('library-tab').onclick = () => {
@@ -390,7 +392,8 @@
     const season = Number(byId('backfill-season').value);
     const sort = byId('library-sort').value;
     const showMissing = byId('show-missing').checked;
-    return libraryGames.filter(game => (showMissing || game.id) && (!season || game.seasons.includes(season)) &&
+    const showFailed = byId('show-failed').checked;
+    return libraryGames.filter(game => (showMissing ? !game.id : game.id && (!showFailed || game.failed)) && (!season || game.seasons.includes(season)) &&
       query.every(word => [game.title, ...game.paths].join(' ').toLowerCase().includes(word))
     ).sort((first, second) => {
       if (sort.startsWith('status')) {
@@ -476,7 +479,13 @@
       renderLibrary();
     };
   }
-  byId('library-query').oninput = byId('backfill-season').onchange = byId('library-sort').onchange = byId('show-missing').onchange = renderLibrary;
+  byId('library-query').oninput = byId('backfill-season').onchange = byId('library-sort').onchange = renderLibrary;
+  for (const [id, other] of [['show-missing', 'show-failed'], ['show-failed', 'show-missing']]) {
+    byId(id).onchange = event => {
+      if (event.target.checked) byId(other).checked = false;
+      renderLibrary();
+    };
+  }
   byId('reload-library').onclick = () => loadLibrary();
   async function loadLibrary() {
     if (busy) return;
@@ -486,7 +495,9 @@
     try {
       const {items} = await request('/backfill/library');
       if (!csrf) return;
-      libraryGames = items;
+      const priorFailures = new Map(libraryGames.filter(game => game.failed).map(game => [game.id, game.result]));
+      libraryGames = items.map(game => priorFailures.has(game.id)
+        ? {...game, failed: true, result: priorFailures.get(game.id), status: 'Pending Review'} : game);
       libraryLoaded = true;
       const season = byId('backfill-season');
       const selected = season.value;
@@ -606,6 +617,7 @@
           });
           if (!['updated', 'artwork updated'].includes(result.status)) throw new Error(sentenceCase(result.status));
           updated++;
+          game.failed = false;
           if (result.uploaded?.includes('poster')) posters++;
           if (result.uploaded?.includes('background')) backgrounds++;
           game.status = result.status === 'updated' ? 'Completed' : 'Artwork Updated';
@@ -615,6 +627,7 @@
           gameChoices.delete(game.id);
         } catch (error) {
           failed++;
+          game.failed = true;
           game.result = error.message;
           game.status = 'Pending Review';
           const failure = document.createElement('li');

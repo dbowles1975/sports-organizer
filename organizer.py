@@ -33,7 +33,7 @@ from nfl_metadata import (
 )
 
 LOG = logging.getLogger("organizer")
-VERSION = "1.8.1"
+VERSION = "1.8.2"
 VIDEOS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".webm"}
 SCHEDULE_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
 
@@ -1493,14 +1493,30 @@ class Organizer:
                                 match_key = neutral_key
                         if match_key:
                             keys.add(match_key)
+            if not saved and not bowl and not (len(keys) == 1 and next(iter(keys)) in index):
+                day = video.get("originallyAvailableAt") or ""
+                date_matches = set()
+                for name in [*names, video.get("title") or ""]:
+                    for away, home in nfl_matchup_pairs(name, is_sportarr_filename(name)):
+                        candidate = by_matchup.get((day, away, home))
+                        if not candidate:
+                            reverse = by_matchup.get((day, home, away))
+                            if reverse and reverse[1].startswith("super bowl "):
+                                candidate = reverse
+                        if candidate:
+                            date_matches.add(candidate)
+                if len(date_matches) == 1:
+                    keys = date_matches
             verified = len(keys) == 1 and (bool(bowl) or len(index.get(next(iter(keys)), [])) == 1)
             matched_key = next(iter(keys)) if verified else None
-            if matched_key:
+            highlights = any("highlights" in normalized(name).split()
+                             for name in [video.get("title") or "", *(PurePosixPath(path).stem for path in paths)])
+            if matched_key and not highlights:
                 found.add(matched_key)
-            highlights = any("highlights" in normalized(PurePosixPath(path).stem).split() for path in paths)
             is_completed = any((key, path) in completed for path in paths)
             has_artwork_update = any((key, path) in artwork_updated for path in paths)
             items.append({"id": key, "title": video.get("title", ""), "paths": sorted(paths),
+                          "highlight": highlights, "schedule_matched": bool(matched_key),
                           "seasons": [int(matched_key[0])] if matched_key else sorted(self.backfill_seasons(video)),
                           "date": expected[matched_key]["date"] if matched_key in expected else self.backfill_video_date(video, index),
                           "status": ("Pending review" if paths & legacy_paths else
@@ -1508,6 +1524,13 @@ class Organizer:
                                      "Pending backfill" if verified or highlights else "Pending review")})
         items.extend(item for key, item in expected.items() if key not in found)
         return items
+
+    def library_summary(self):
+        items = self.backfill_library_items()
+        games = [item for item in items if item["id"] and not item["highlight"]]
+        return {"in_library": len(games),
+                "missing": sum(item["status"] == "Missing" for item in items),
+                "unmatched": sum(not item["schedule_matched"] for item in games)}
 
     def backfill_video_date(self, video, index):
         names = self.backfill_video_names(video)
@@ -1942,6 +1965,9 @@ def handler_for(service):
                         return
                     if path == "/jobs":
                         self.respond(200, {"jobs": service.jobs()})
+                        return
+                    if path == "/library/summary":
+                        self.respond(200, service.library_summary())
                         return
                     if path == "/jobs/summary":
                         self.respond(200, service.job_counts())

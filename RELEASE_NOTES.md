@@ -1,4 +1,10 @@
-# Sports Organizer 1.8.1
+# Sports Organizer 1.8.2
+
+- Adds exclusive Missing and Failed filters to the NFL Library table.
+- Adds an authenticated library summary API and matches more existing games by matchup and date.
+- Focuses the dashboard description on NFL recordings.
+
+## Sports Organizer 1.8.1
 
 - Adds bottom banners for AFL Championship and Preseason game and collection artwork.
 - Lists each failed bulk game update with its title, Plex item ID, and error.

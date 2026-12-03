@@ -4,7 +4,7 @@
 
 Organize completed NFL and UFC video copies into consistently named event folders on a NAS. Accepts Sportarr completion webhooks, offers polling, exposes an authenticated JSON API, and sends Pushover notifications after successful moves.
 
-**Source version: 1.8.1.** Includes a web dashboard and Plex backfill for existing NFL games.
+**Source version: 1.8.2.** Includes a web dashboard and Plex backfill for existing NFL games.
 
 ## Folder routes and naming
 
@@ -111,10 +111,10 @@ Health and startup logs identify the image version. Existing completed files are
 Build on the Docker host from this directory:
 
 ```sh
-docker build -t sports-organizer:1.8.1-local .
+docker build -t sports-organizer:1.8.2-local .
 ```
 
-In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.8.1-local`
+In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.8.2-local`
 (or replace the current image value if it is literal). Add the following environment
 entries to the service if deploying from an older stack definition. Keep the current
 mounts, network, and data directory. Disable the option to pull the image when
@@ -252,6 +252,7 @@ All endpoints require `Authorization: Bearer <API_TOKEN>`. Use http://127.0.0.1:
 | GET | `/health` | Version, mode, worker, directory status; does not validate provider credentials |
 | GET | `/jobs` | Latest 100 jobs including errors and notifications |
 | GET | `/jobs/summary` | Counts of completed jobs and active jobs, including pending metadata |
+| GET | `/library/summary` | Plex game entries (`in_library`), schedule entries without a match (`missing`), and game entries without a schedule match (`unmatched`) |
 | GET | `/jobs/ID` | One job |
 | POST | `/preview` | JSON sport and filename; proposed name/path without moving |
 | POST | `/webhooks/complete` | sport, filename, transfer_complete=true |
