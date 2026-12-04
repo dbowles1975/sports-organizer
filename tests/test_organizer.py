@@ -1,3 +1,4 @@
+import base64
 import json
 import io
 import errno
@@ -315,6 +316,28 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(payload["title"], ["Sports Organizer"])
             self.assertIn("Completed: 2026 - Week 10 - Jets at Chiefs", payload["message"][0])
         self.assertEqual(self.service.get_job(job["id"])["notification"], "sent")
+
+    def test_pushover_includes_poster_and_dashboard_link(self):
+        self.config.pushover_enabled = True
+        self.config.pushover_url = "https://sports-organizer.example"
+        self.service.game_thumbs = "http://game-thumbs"
+        self.service.enqueue("nfl", self.filename)
+        poster_bytes = b"\x89PNG\r\n\x1a\ntest image"
+
+        def make_poster(folder, *_args, **_kwargs):
+            poster = folder / "poster.png"
+            poster.write_bytes(poster_bytes)
+            return poster
+
+        with patch("organizer.poster_for", side_effect=make_poster), \
+                patch.object(self.service, "enrich"), \
+                patch("organizer.request_json", return_value={"status": 1}) as send:
+            self.service.run_once()
+        payload = urllib.parse.parse_qs(send.call_args.kwargs["data"].decode())
+        self.assertEqual(payload["url"], ["https://sports-organizer.example"])
+        self.assertEqual(payload["url_title"], ["Sports Organizer"])
+        self.assertEqual(payload["attachment_type"], ["image/png"])
+        self.assertEqual(base64.b64decode(payload["attachment_base64"][0]), poster_bytes)
 
     def test_file_errors_report_the_affected_path(self):
         message = self.service.error_text(FileNotFoundError(2, "No such file or directory", "/nfl/CHIEFS/missing.mkv"))

@@ -1,4 +1,9 @@
-# Sports Organizer 1.8.2
+# Sports Organizer 1.8.3
+
+- Attaches an available game poster to NFL completion notifications in Pushover.
+- Adds an optional Sports Organizer link using the PUSHOVER_URL setting.
+
+## Sports Organizer 1.8.2
 
 - Adds exclusive Missing and Failed filters to the NFL Library table.
 - Adds an authenticated library summary API and matches more existing games by matchup and date.

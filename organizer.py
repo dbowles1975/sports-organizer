@@ -1,4 +1,5 @@
 """NAS sports organizer. Python 3.13+, standard library only."""
+import base64
 import csv
 import ctypes
 import errno
@@ -33,7 +34,7 @@ from nfl_metadata import (
 )
 
 LOG = logging.getLogger("organizer")
-VERSION = "1.8.2"
+VERSION = "1.8.3"
 VIDEOS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".webm"}
 SCHEDULE_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
 
@@ -444,6 +445,7 @@ class Config:
     dashboard_username: str = ""
     dashboard_password_hash: str = ""
     plex_scan_wait: int = 30
+    pushover_url: str = ""
 
     @classmethod
     def env(cls):
@@ -468,6 +470,7 @@ class Config:
             os.getenv("DASHBOARD_USERNAME", ""),
             os.getenv("DASHBOARD_PASSWORD_HASH", ""),
             int(os.getenv("PLEX_SCAN_WAIT_SECONDS", "30")),
+            os.getenv("PUSHOVER_URL", "").strip(),
         )
 
 
@@ -937,15 +940,53 @@ class Organizer:
             return f"{type(exc).__name__}: filesystem or network operation failed"
         return f"{type(exc).__name__}: processing failed"
 
+    def notification_poster(self, job):
+        if job["sport"] != "nfl":
+            return {}
+        destination = Path(job["destination"])
+        root = self.c.routes["nfl"][1]
+        if (not destination.is_file() or destination.is_symlink() or destination.parent.is_symlink()
+                or destination.parent.parent.resolve() != root.resolve()):
+            return {}
+        poster = next((path for suffix in (".jpg", ".jpeg", ".png")
+                       if (path := destination.parent / ("poster" + suffix)).is_file()), None)
+        if poster is None and self.game_thumbs:
+            title = destination.stem
+            matchup = title.rsplit(" - ", 1)[-1].split(" at ", 1)
+            if len(matchup) == 2:
+                poster = poster_for(destination.parent, self.game_thumbs, *matchup,
+                                    style=self.artwork_styles()["poster"], label=playoff_artwork_label(title))
+        if poster is None or poster.is_symlink() or not poster.is_file():
+            return {}
+        limit = 5 * 1024 * 1024
+        with poster.open("rb") as image:
+            data = image.read(limit + 1)
+        if len(data) > limit:
+            return {}
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            mime_type = "image/png"
+        elif data.startswith(b"\xff\xd8\xff"):
+            mime_type = "image/jpeg"
+        else:
+            return {}
+        return {"attachment_base64": base64.b64encode(data).decode("ascii"), "attachment_type": mime_type}
+
     def notify(self, job):
         if not self.c.pushover_enabled:
             self.update(job["id"], notification="disabled")
             return
         try:
-            data = urllib.parse.urlencode({"token": self.c.pushover_token, "user": self.c.pushover_user,
-                "title": "Sports Organizer",
-                "message": ("Completed: " + job["title"] + "\nMoved to:\n" + job["destination"])[:1000]}).encode()
-            response = request_json("https://api.pushover.net/1/messages.json", data=data)
+            payload = {"token": self.c.pushover_token, "user": self.c.pushover_user,
+                       "title": "Sports Organizer",
+                       "message": ("Completed: " + job["title"] + "\nMoved to:\n" + job["destination"])[:1000]}
+            if self.c.pushover_url:
+                payload.update(url=self.c.pushover_url, url_title="Sports Organizer")
+            try:
+                payload.update(self.notification_poster(job))
+            except (OSError, ValueError) as exc:
+                LOG.warning("Pushover poster unavailable for job %s: %s", job["id"], self.error_text(exc))
+            response = request_json("https://api.pushover.net/1/messages.json",
+                                    data=urllib.parse.urlencode(payload).encode())
             if response.get("status") != 1:
                 raise ValueError("Pushover did not accept notification")
             self.update(job["id"], notification="sent")

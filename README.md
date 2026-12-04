@@ -4,7 +4,7 @@
 
 Organize completed NFL and UFC video copies into consistently named event folders on a NAS. Accepts Sportarr completion webhooks, offers polling, exposes an authenticated JSON API, and sends Pushover notifications after successful moves.
 
-**Source version: 1.8.2.** Includes a web dashboard and Plex backfill for existing NFL games.
+**Source version: 1.8.3.** Includes a web dashboard and Plex backfill for existing NFL games.
 
 ## Folder routes and naming
 
@@ -88,7 +88,12 @@ sudo chown 500:100 /home/dave/sports-organizer/data
 | `TMDB_READ_ACCESS_TOKEN` | TMDB API Read Access Token, required for UFC |
 | `PUSHOVER_ENABLED` | false by default |
 | `PUSHOVER_USER_KEY` / `PUSHOVER_API_TOKEN` | User key and Pushover application token |
+| `PUSHOVER_URL` | Optional dashboard URL, linked as Sports Organizer in notifications |
 | `SPORTS_ORGANIZER_IMAGE` | Optional image override; defaults to GHCR latest |
+
+NFL completion notifications attach the existing poster or generate it with
+Game Thumbs when configured. The notification still sends if a poster is
+unavailable or exceeds Pushover's 5 MiB attachment limit.
 
 The four container-side routes are independently configurable with NFL_INCOMING_DIR, NFL_DESTINATION_DIR, UFC_INCOMING_DIR, and UFC_DESTINATION_DIR. Defaults match the table above.
 
@@ -111,10 +116,10 @@ Health and startup logs identify the image version. Existing completed files are
 Build on the Docker host from this directory:
 
 ```sh
-docker build -t sports-organizer:1.8.2-local .
+docker build -t sports-organizer:1.8.3-local .
 ```
 
-In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.8.2-local`
+In the existing Portainer stack set `SPORTS_ORGANIZER_IMAGE=sports-organizer:1.8.3-local`
 (or replace the current image value if it is literal). Add the following environment
 entries to the service if deploying from an older stack definition. Keep the current
 mounts, network, and data directory. Disable the option to pull the image when
