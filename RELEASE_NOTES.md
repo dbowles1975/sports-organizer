@@ -1,4 +1,9 @@
-# Sports Organizer 1.8.3
+# Sports Organizer 1.8.4
+
+- Adds optional 16:9 logo backgrounds for NFL collections alongside posters.
+- Supports bulk poster-only, background-only, or combined updates.
+
+## Sports Organizer 1.8.3
 
 - Attaches an available game poster to NFL completion notifications in Pushover.
 - Adds an optional Sports Organizer link using the PUSHOVER_URL setting.

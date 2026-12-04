@@ -206,6 +206,13 @@ class MetadataTests(unittest.TestCase):
                     with Image.open(path) as image:
                         posters[key] = image.copy()
                 service.plex.upload_poster.side_effect = capture_poster
+                backgrounds = {}
+
+                def capture_background(key, path):
+                    with Image.open(path) as image:
+                        backgrounds[key] = image.copy()
+
+                service.plex.upload_background = Mock(side_effect=capture_background)
                 with patch("organizer.fetch_team_logo", return_value=(logo_data.getvalue(), ".png")) as logo:
                     item = service.backfill_preview(0)["items"][0]
                     self.assertIn("Chiefs logo", item["poster"])
@@ -220,9 +227,15 @@ class MetadataTests(unittest.TestCase):
                                      ["AFC Championship", "AFC Divisional", "AFC Wild Card", "Super Bowl"])
                     service.set_collection_logo("10")
                     service.set_collection_logo("11")
-                    service.set_collection_logo("13")
+                    self.assertEqual(service.set_collection_logo("13", background=True)["uploaded"],
+                                     ["poster", "background"])
+                    self.assertEqual(service.set_collection_logo("10", poster=False, background=True)["uploaded"],
+                                     ["background"])
                     self.assertEqual([call.args[1] for call in logo.call_args_list],
-                                     ["Chiefs", "Falcons", "Chiefs", "Chiefs"])
+                                     ["Chiefs", "Falcons", "Chiefs", "Chiefs", "Falcons"])
+                    self.assertEqual(backgrounds["13"].size, (1600, 900))
+                    self.assertEqual(backgrounds["10"].size, (1600, 900))
+                    self.assertNotEqual(backgrounds["13"].getpixel((800, 845)), backgrounds["10"].getpixel((800, 845)))
                     self.assertNotEqual(posters["13"].getpixel((300, 845)), posters["11"].getpixel((300, 845)))
                 service.plex.apply_game_changes.assert_not_called()
                 self.assertEqual([call.args[0] for call in service.plex.upload_poster.call_args_list], ["9", "10", "11", "13"])

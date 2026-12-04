@@ -182,6 +182,8 @@
     <h2>NFL Collections</h2>
     <label>Search Collections <input id="collection-query" type="search"></label>
     <label><input id="select-collections" type="checkbox"> Select All Filtered Collections</label>
+    <label><input id="collection-poster" type="checkbox" checked> Poster</label>
+    <label><input id="collection-background" type="checkbox"> Background</label>
     <button id="apply-collections" disabled>Apply All</button>
     <button id="reload-collections">Reload Collections</button>
     <p id="collection-logo-status" role="status"></p>
@@ -303,6 +305,8 @@
     collectionsLoaded = false;
     collectionChoices.clear();
     byId('collection-query').value = '';
+    byId('collection-poster').checked = true;
+    byId('collection-background').checked = false;
     byId('collection-logo-status').textContent = '';
     renderCollections();
     byId('show-missing').checked = false;
@@ -658,7 +662,10 @@
     all.checked = Boolean(count && count === items.length);
     all.indeterminate = count > 0 && count < items.length;
     all.disabled = collectionsBusy || !items.length;
-    byId('apply-collections').disabled = collectionsBusy || !count;
+    const poster = byId('collection-poster');
+    const background = byId('collection-background');
+    poster.disabled = background.disabled = collectionsBusy;
+    byId('apply-collections').disabled = collectionsBusy || !count || !(poster.checked || background.checked);
     byId('reload-collections').disabled = collectionsBusy;
     const body = byId('collection-items');
     body.replaceChildren();
@@ -701,6 +708,7 @@
   }
   byId('reload-collections').onclick = loadCollections;
   byId('collection-query').oninput = renderCollections;
+  byId('collection-poster').onchange = byId('collection-background').onchange = renderCollections;
   byId('select-collections').onchange = event => {
     for (const item of filteredCollections()) {
       if (event.target.checked) collectionChoices.add(item.id);
@@ -710,7 +718,11 @@
   };
   byId('apply-collections').onclick = async () => {
     const items = filteredCollections().filter(item => collectionChoices.has(item.id));
-    if (collectionsBusy || !items.length || !confirm('Update Posters for ' + items.length + ' Selected Collections?')) return;
+    const poster = byId('collection-poster').checked;
+    const background = byId('collection-background').checked;
+    const label = poster && background ? 'Posters and Backgrounds' : poster ? 'Posters' : 'Backgrounds';
+    if (collectionsBusy || !items.length || !(poster || background) ||
+        !confirm('Update ' + label + ' for ' + items.length + ' Selected Collections?')) return;
     collectionsBusy = true;
     renderCollections();
     const status = byId('collection-logo-status');
@@ -720,8 +732,8 @@
         if (!csrf) return;
         status.textContent = 'Updating Collection ' + (index + 1) + ' of ' + items.length + '…';
         try {
-          await request('/artwork/team-collections', {id: item.id});
-          item.result = 'Poster Updated';
+          await request('/artwork/team-collections', {id: item.id, poster, background});
+          item.result = label + ' Updated';
           collectionChoices.delete(item.id);
           updated++;
         } catch (error) { item.result = error.message; }

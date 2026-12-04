@@ -209,18 +209,19 @@ def fetch_team_logo(base, team):
     return fetch_game_thumbs_image(base + "/nfl/" + urllib.parse.quote(team, safe="") + "/logo", "team logo")
 
 
-def collection_poster(logo_data, path, *, label=None):
+def collection_image(logo_data, path, *, label=None, background=False):
     with Image.open(BytesIO(logo_data)) as source:
         logo = source.convert("RGBA")
     bounds = logo.getbbox()
     if bounds is None:
         raise ValueError("Game Thumbs returned an empty collection logo")
-    logo = ImageOps.contain(logo.crop(bounds), (480, 600), Image.Resampling.LANCZOS)
-    poster = Image.new("RGBA", (600, 900), "#252a32")
-    poster.alpha_composite(logo, ((poster.width - logo.width) // 2, (poster.height - logo.height) // 2))
+    canvas_size, logo_size = ((1600, 900), (880, 600)) if background else ((600, 900), (480, 600))
+    logo = ImageOps.contain(logo.crop(bounds), logo_size, Image.Resampling.LANCZOS)
+    image = Image.new("RGBA", canvas_size, "#252a32")
+    image.alpha_composite(logo, ((image.width - logo.width) // 2, (image.height - logo.height) // 2))
     if label:
-        draw_playoff_banner(poster, label)
-    poster.convert("RGB").save(path)
+        draw_playoff_banner(image, label)
+    image.convert("RGB").save(path)
 
 
 def fetch_game_thumbs_image(url, name):

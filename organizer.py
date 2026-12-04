@@ -28,13 +28,13 @@ from pathlib import Path, PurePosixPath
 from dashboard_auth import DashboardAuth
 from nfl_metadata import (
     DEFAULT_BACKGROUND_STYLE, DEFAULT_POSTER_STYLE, Plex, afl_1962_details, background_for, base_url,
-    chiefs_game_details, chiefs_preseason_details, chiefs_season_details, collection_poster,
+    chiefs_game_details, chiefs_preseason_details, chiefs_season_details, collection_image,
     fetch_matchup_image, fetch_team_logo,
     poster_for, validate_artwork_style,
 )
 
 LOG = logging.getLogger("organizer")
-VERSION = "1.8.3"
+VERSION = "1.8.4"
 VIDEOS = {".mkv", ".mp4", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".webm"}
 SCHEDULE_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
 
@@ -1344,21 +1344,32 @@ class Organizer:
                 collections.append({"id": key, "title": title, "team": "Chiefs"})
         return sorted(collections, key=lambda entry: entry["title"].casefold())
 
-    def set_collection_logo(self, key):
+    def set_collection_logo(self, key, *, poster=True, background=False):
+        if type(poster) is not bool or type(background) is not bool or not (poster or background):
+            raise ValueError("Choose a collection poster, background, or both")
         if self.c.dry_run:
             raise ValueError("Applying changes requires DRY_RUN=false")
         matches = [item for item in self.team_collections() if item["id"] == key]
         if len(matches) != 1:
             raise ValueError("This item is not a recognized team, Chiefs QB, or playoff collection in the configured NFL library")
+        collection = matches[0]
+        uploaded = []
+        stage = "Download collection logo"
         try:
-            data, _ = fetch_team_logo(self.game_thumbs, matches[0]["team"])
+            data, _ = fetch_team_logo(self.game_thumbs, collection["team"])
             with tempfile.TemporaryDirectory() as folder:
-                image = Path(folder) / "collection.png"
-                collection_poster(data, image, label=matches[0].get("label"))
-                self.plex.upload_poster(key, image)
-        except OSError as exc:
-            raise ValueError("Collection logo: " + self.error_text(exc)) from None
-        return {"id": key, "status": "updated"}
+                for kind, enabled, upload in (("poster", poster, self.plex.upload_poster),
+                                              ("background", background, self.plex.upload_background)):
+                    if enabled:
+                        stage = f"Update collection {kind}"
+                        image = Path(folder) / f"{kind}.png"
+                        collection_image(data, image, label=collection.get("label"), background=kind == "background")
+                        upload(key, image)
+                        uploaded.append(kind)
+        except (OSError, ValueError) as exc:
+            partial = f" ({', '.join(uploaded)} already uploaded)" if uploaded else ""
+            raise ValueError(f"{stage}: {self.error_text(exc)}{partial}") from None
+        return {"id": key, "status": "updated", "uploaded": uploaded}
 
     def backfill_signature(self, key, path, changes, artwork, details, replace_existing, redo=False, manual_match=None):
         current = [details.get(field) for field in ("thumb", "art")]
@@ -2023,7 +2034,8 @@ def handler_for(service):
                         self.respond(200, service.save_artwork_styles(body["poster"], body["background"]))
                         return
                     if path == "/artwork/team-collections":
-                        self.respond(200, service.set_collection_logo(body["id"]))
+                        self.respond(200, service.set_collection_logo(body["id"], poster=body.get("poster", True),
+                                                                       background=body.get("background", False)))
                         return
                     if path == "/backfill/matches":
                         self.respond(200, {"items": service.search_schedule_matches(body["query"])})
