@@ -181,11 +181,13 @@
   <section id="collections-panel" hidden>
     <h2>NFL Collections</h2>
     <label>Search Collections <input id="collection-query" type="search"></label>
-    <label><input id="select-collections" type="checkbox"> Select All Filtered Collections</label>
-    <label><input id="collection-poster" type="checkbox" checked> Poster</label>
-    <label><input id="collection-background" type="checkbox"> Background</label>
-    <button id="apply-collections" disabled>Apply All</button>
-    <button id="reload-collections">Reload Collections</button>
+    <div class="library-bulk">
+      <label><input id="select-collections" type="checkbox"> Select All Filtered Collections</label>
+      <label><input id="collection-poster" type="checkbox" checked> Poster</label>
+      <label><input id="collection-background" type="checkbox"> Background</label>
+      <button id="apply-collections" disabled>Apply All</button>
+      <button id="reload-collections">Reload Collections</button>
+    </div>
     <p id="collection-logo-status" role="status"></p>
     <div class="table library-window">
       <table class="backfill-table compact-table">

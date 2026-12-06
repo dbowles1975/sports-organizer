@@ -1,4 +1,8 @@
-# Sports Organizer 1.8.4
+# Sports Organizer 1.8.5
+
+- Aligns NFL Collections checkboxes with their labels and wraps the controls on narrow screens.
+
+## Sports Organizer 1.8.4
 
 - Adds optional 16:9 logo backgrounds for NFL collections alongside posters.
 - Supports bulk poster-only, background-only, or combined updates.
