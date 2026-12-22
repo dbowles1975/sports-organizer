@@ -402,7 +402,8 @@ class Plex:
         self.apply_game_changes(key, changes)
         if poster is not None and "thumb" not in locked and "poster" not in locked:
             self.upload_poster(key, poster)
-        if background is not None and not details.get("art") and "art" not in locked:
+        # Plex may populate art during its scan even when no background was chosen manually.
+        if background is not None and "art" not in locked:
             self.upload_background(key, background())
 
     def upload_poster(self, key, poster):

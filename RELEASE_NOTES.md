@@ -1,4 +1,8 @@
-# Sports Organizer 1.8.5
+# Sports Organizer 1.8.6
+
+- Automatically applies Game Thumbs backgrounds to new NFL games when Plex supplies unlocked artwork during its scan.
+
+## Sports Organizer 1.8.5
 
 - Aligns NFL Collections checkboxes with their labels and wraps the controls on narrow screens.
 

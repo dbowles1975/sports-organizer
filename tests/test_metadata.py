@@ -587,12 +587,13 @@ class MetadataTests(unittest.TestCase):
             with patch("nfl_metadata.urllib.request.urlopen", return_value=io.BytesIO(png)) as request:
                 def background():
                     return background_for(Path(folder), "http://game-thumbs", "Chiefs", "Falcons")
+                details.set("art", "/existing/background")
                 plex.write_game("20", "Chiefs at Falcons", "2026-11-15", None, background=background)
                 self.assertEqual(request.call_args.args[0].full_url,
                                  "http://game-thumbs/nfl/Chiefs/Falcons/thumb?aspect=16-9&style=6")
                 plex.request.assert_called_with("/library/metadata/20/arts", method="POST",
                                                 data=png, content_type="image/png")
-                details.set("art", "/existing/background")
+                ET.SubElement(details, "Field", name="art", locked="1")
                 plex.request.reset_mock()
                 plex.write_game("20", "Chiefs at Falcons", "2026-11-15", None, background=background)
                 request.assert_called_once()
